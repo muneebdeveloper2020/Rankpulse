@@ -36,7 +36,8 @@ return new class extends Migration
             $table->string('role', 16);
             $table->string('project_access', 12)->default('all');
             $table->char('token_hash', 64)->unique();
-            $table->timestamp('expires_at');
+            // Not a timestamp: MySQL and MariaDB can reset a required timestamp to the current time whenever the row changes.
+            $table->dateTime('expires_at');
             $table->timestamp('sent_at')->nullable();
             $table->timestamp('accepted_at')->nullable();
             $table->timestamp('revoked_at')->nullable();

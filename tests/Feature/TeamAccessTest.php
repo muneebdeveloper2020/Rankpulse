@@ -286,6 +286,8 @@ class TeamAccessTest extends TestCase
         $early = $this->inviteThroughForm('early@example.com');
         $late = $this->inviteThroughForm('late@example.com');
         $this->post('/logout');
+        // Recording the delivery must not move the expiry.
+        $this->assertSame([now()->addDays(7)->toDateTimeString()], DB::table('invitations')->distinct()->pluck('expires_at')->all());
 
         $this->travel(7)->days();
         $this->post("/invitations/{$early}", $this->acceptance())->assertRedirect('/dashboard');
