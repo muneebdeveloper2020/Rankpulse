@@ -12,19 +12,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AiVisibilityController extends Controller
 {
-    private function org(Request $request): object
-    {
-        $org = DB::table('organizations')->join('memberships', 'organizations.id', '=', 'memberships.organization_id')
-            ->where('memberships.user_id', $request->user()->id)->select('organizations.*')->first();
-        abort_unless($org, 403);
-
-        return $org;
-    }
-
     private function prompt(Request $request, int $id): object
     {
         $prompt = DB::table('ai_prompts')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')
-            ->where('sites.organization_id', $this->org($request)->id)->where('ai_prompts.id', $id)
+            ->tap($this->access($request)->scopeSites())->where('ai_prompts.id', $id)
             ->select('ai_prompts.*', 'sites.name as site_name', 'sites.domain as site_domain')->first();
         abort_unless($prompt, 404);
 
@@ -40,9 +31,10 @@ class AiVisibilityController extends Controller
 
     public function index(Request $request): View
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         [$from, $to] = $this->range($request);
-        $sites = DB::table('sites')->where('organization_id', $org->id)->orderBy('name')->get();
+        $sites = $access->sites()->orderBy('name')->get();
         $locations = DB::table('ai_locations')->orderBy('name')->get();
         foreach (['chat_gpt', 'gemini'] as $catalogPlatform) {
             if ($locations->where('platform', $catalogPlatform)->isEmpty()) {
@@ -61,7 +53,7 @@ class AiVisibilityController extends Controller
         $platform = in_array($request->query('platform'), ['chat_gpt', 'gemini'], true) ? $request->query('platform') : null;
         $status = $request->query('status') === 'archived' ? 'archived' : 'current';
         $query = DB::table('ai_prompts')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')
-            ->where('sites.organization_id', $org->id)->select('ai_prompts.*', 'sites.name as site_name', 'sites.domain as site_domain');
+            ->tap($access->scopeSites())->select('ai_prompts.*', 'sites.name as site_name', 'sites.domain as site_domain');
         $status === 'archived' ? $query->whereNotNull('ai_prompts.archived_at') : $query->whereNull('ai_prompts.archived_at');
         if ($platform) {
             $query->where('ai_prompts.platform', $platform);
@@ -83,23 +75,24 @@ class AiVisibilityController extends Controller
             'cited' => $completed->filter(fn ($prompt) => $prompt->latest->site_cited)->count(),
             'sources' => $completed->sum(fn ($prompt) => (int) $prompt->latest->source_count),
         ];
-        $usage = DB::table('ai_prompts')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')->where('sites.organization_id', $org->id)->whereNull('ai_prompts.archived_at')->count();
+        $usage = DB::table('ai_prompts')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')->tap($access->scopeSites())->whereNull('ai_prompts.archived_at')->count();
         $spend = DB::table('ai_checks')->join('ai_prompts', 'ai_prompts.id', '=', 'ai_checks.ai_prompt_id')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')
-            ->where('sites.organization_id', $org->id)->whereBetween('ai_checks.check_date', [$from, $to])->sum('ai_checks.cost_usd');
+            ->tap($access->scopeSites())->whereBetween('ai_checks.check_date', [$from, $to])->sum('ai_checks.cost_usd');
 
         return view('ai.index', compact('org', 'sites', 'locations', 'languages', 'prompts', 'metrics', 'usage', 'spend', 'status', 'platform', 'from', 'to'));
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         $data = $request->validate([
             'site_id' => ['required', 'integer'], 'prompt' => ['required', 'string', 'min:4', 'max:2000'],
             'brand_name' => ['required', 'string', 'min:2', 'max:120'], 'brand_aliases' => ['nullable', 'string', 'max:1000'],
             'platform' => ['required', 'in:chat_gpt,gemini'], 'country_code' => ['required', 'string', 'size:2'],
             'language_code' => ['required', 'string', 'max:8'], 'frequency_days' => ['required', 'integer', 'in:1,3,7'],
         ]);
-        $site = DB::table('sites')->where('organization_id', $org->id)->where('id', $data['site_id'])->first();
+        $site = $access->sites()->where('sites.id', $data['site_id'])->first();
         abort_unless($site, 404);
         $countryCode = strtoupper($data['country_code']);
         $location = DB::table('ai_locations')->where('platform', $data['platform'])->where('country_code', $countryCode)->first();
@@ -161,9 +154,10 @@ class AiVisibilityController extends Controller
 
     public function show(Request $request, int $id): View
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         $prompt = $this->prompt($request, $id);
-        $project = DB::table('sites')->where('organization_id', $org->id)->where('id', $prompt->site_id)->first();
+        $project = $access->sites()->where('sites.id', $prompt->site_id)->first();
         [$from, $to] = $this->range($request);
         $checks = DB::table('ai_checks')->where('ai_prompt_id', $id)->whereBetween('check_date', [$from, $to])->orderByDesc('check_date')->get();
         $latest = $checks->firstWhere('status', 'completed');
@@ -220,7 +214,8 @@ class AiVisibilityController extends Controller
         if (! $prompt->archived_at) {
             return back()->with('success', 'AI prompt is already current.');
         }
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         $restored = DB::transaction(function () use ($org, $id): bool {
             DB::table('organizations')->where('id', $org->id)->lockForUpdate()->first();
             $used = DB::table('ai_prompts')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')
@@ -254,11 +249,12 @@ class AiVisibilityController extends Controller
 
     public function exportCsv(Request $request): StreamedResponse
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         [$from, $to] = $this->range($request);
         $rows = DB::table('ai_checks')->join('ai_prompts', 'ai_prompts.id', '=', 'ai_checks.ai_prompt_id')
             ->join('sites', 'sites.id', '=', 'ai_prompts.site_id')
-            ->where('sites.organization_id', $org->id)->whereBetween('ai_checks.check_date', [$from, $to])
+            ->tap($access->scopeSites())->whereBetween('ai_checks.check_date', [$from, $to])
             ->select('sites.name as site', 'sites.domain', 'ai_prompts.prompt', 'ai_prompts.platform',
                 'ai_prompts.country_code', 'ai_prompts.language_code', 'ai_checks.check_date',
                 'ai_checks.status', 'ai_checks.brand_mentioned', 'ai_checks.site_cited',

@@ -4,6 +4,7 @@
 @section('content')
 <div class="page-head"><div><a class="text-link" href="{{ route('ai.index',['site'=>$prompt->site_id]) }}">← {{ $prompt->site_name }} prompts</a><div class="eyebrow" style="margin-top:22px">ANSWER HISTORY</div><h1 style="max-width:820px">{{ $prompt->prompt }}@unless(preg_match('/[.!?]$/u', trim($prompt->prompt)))<span class="accent-dot">.</span>@endunless</h1><p>{{ $prompt->site_name }} · {{ $prompt->platform==='chat_gpt'?'ChatGPT':'Gemini' }} · {{ $prompt->country_code }} / {{ strtoupper($prompt->language_code) }}</p></div><form method="get" class="range-select"><select name="days" onchange="this.form.submit()" aria-label="Date range"><option value="7" {{ request('days',30)==7?'selected':'' }}>Last 7 days</option><option value="30" {{ request('days',30)==30?'selected':'' }}>Last 30 days</option><option value="90" {{ request('days',30)==90?'selected':'' }}>Last 90 days</option></select></form></div>
 <div class="context-line"><span class="context-pill">{{ $from }} <span>→</span> {{ $to }}</span><span>Brand: {{ $prompt->brand_name }} · {{ $prompt->site_domain }}</span></div>
+@if($canEdit)
 <div style="display:flex;flex-wrap:wrap;gap:9px;margin-bottom:17px">
     @if($prompt->archived_at)
         <span class="status neutral">Archived · history retained</span><form method="post" action="{{ route('ai.restore',$prompt->id) }}">@csrf @method('PATCH')<button class="btn primary" type="submit">Restore prompt</button></form>
@@ -12,6 +13,9 @@
         <form method="post" action="{{ route('ai.archive',$prompt->id) }}" onsubmit="return confirm('Archive this prompt? Its history will remain available.')">@csrf @method('PATCH')<button class="btn" type="submit">Archive</button></form>
     @endif
 </div>
+@elseif($prompt->archived_at)
+<div style="margin-bottom:17px"><span class="status neutral">Archived · history retained</span></div>
+@endif
 <div class="detail-grid">
     <section class="detail-stack">
         <div class="panel pad"><div class="eyebrow">LATEST COMPLETED ANSWER</div><h2 style="font-size:17px">What the platform said</h2>
@@ -38,7 +42,7 @@
             @empty<p class="helper">No cited sources in the latest completed answer.</p>@endforelse
             <p class="helper" style="margin-top:12px">Retrieved search results are excluded unless the provider marks them as answer sources.</p>
         </div>
-        @unless($prompt->archived_at)
+        @unless($prompt->archived_at || ! $canEdit)
         <div class="panel pad"><div class="eyebrow">TRACKING SETTINGS</div><h2 style="font-size:17px">Brand matching</h2>
             <form method="post" action="{{ route('ai.update',$prompt->id) }}" style="margin-top:14px">@csrf @method('PATCH')
                 <label class="field">Brand name<input name="brand_name" value="{{ $prompt->brand_name }}" required maxlength="120"></label>

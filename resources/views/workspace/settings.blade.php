@@ -3,6 +3,7 @@
 @section('crumb', 'Settings')
 @section('content')
 <div class="page-head"><div><div class="eyebrow">WORKSPACE & ACCOUNT</div><h1>Your settings<span class="accent-dot">.</span></h1><p>Manage your identity and the workspace shown in reports.</p></div></div>
+@include('workspace.settings-tabs')
 <div class="section-grid">
     <section class="detail-stack">
         <div class="panel pad">
@@ -28,7 +29,7 @@
         <div class="panel pad">
             <div class="eyebrow">WORKSPACE</div><h2 style="font-size:17px">Report identity</h2>
             <p class="muted" style="font-size:11px;line-height:1.7;margin:9px 0 18px">This name appears in your workspace and PDF reports.</p>
-            @if($membership->role === 'owner')
+            @if($access->can(\App\Services\Access\WorkspaceAccess::ManageWorkspace))
                 <form method="post" action="{{ route('settings.workspace') }}">@csrf @method('PATCH')
                     <label class="field">Workspace name<input name="organization_name" value="{{ old('organization_name', $org->name) }}" maxlength="120" required></label>
                     <button class="btn primary full" style="margin-top:17px" type="submit">Save workspace</button>

@@ -4,8 +4,9 @@
 @section('content')
 <div class="page-head"><div><div class="eyebrow">RANK TRACKING</div><h1>Every keyword, in context<span class="accent-dot">.</span></h1><p>One row per site, keyword, location, language, and device combination.</p></div><a class="btn" href="{{ route('exports.csv',['days'=>request('days',30)]) }}">⇩ Export CSV</a></div>
 
+@if($canEdit)
 <section class="panel pad" style="margin-bottom:18px">
-    <div class="panel-head" style="padding:0 0 19px;margin-bottom:19px"><div><div class="eyebrow">NEW TRACKING COMBINATIONS</div><h2>Add keywords</h2></div><span class="context-pill">{{ $usage }} / {{ $org->combination_limit }} used</span></div>
+    <div class="panel-head" style="padding:0 0 19px;margin-bottom:19px"><div><div class="eyebrow">NEW TRACKING COMBINATIONS</div><h2>Add keywords</h2></div><span class="context-pill">{{ $access->isRestricted() ? $usage.' in your projects' : $usage.' / '.$org->combination_limit.' used' }}</span></div>
     @if($sites->isEmpty())
         <p class="muted">First <a class="text-link" href="{{ route('sites') }}">add a site →</a> to organize your keywords.</p>
     @else
@@ -31,6 +32,7 @@
         </script>
     @endif
 </section>
+@endif
 
 <section class="panel">
     <div class="panel-head"><div><div class="eyebrow">YOUR DATASET</div><h2>Tracked combinations</h2></div><span class="muted" style="font-size:11px">{{ $keywords->total() }} results · {{ $from }} to {{ $to }}</span></div>

@@ -144,3 +144,26 @@ rp-field[data-invalid] :is(input, select, textarea):focus-visible {
     .mobile-menu { display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 8px; }
     .mobile-menu:hover { background: #edf4ff; }
 }
+
+/* Team & Access */
+.team-table td { vertical-align: top; }
+.team-table .helper { white-space: nowrap; }
+.team-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.team-edit summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; }
+.team-edit summary::-webkit-details-marker { display: none; }
+.team-edit[open] { flex-basis: 100%; min-width: 240px; }
+.team-edit form { margin-top: 10px; }
+.team-access { display: grid; gap: 12px; margin: 14px 0; }
+.team-projects { border: 0; margin: 0; padding: 0; min-width: 0; }
+.team-projects legend { font-size: 12px; font-weight: 600; padding: 0; margin-bottom: 6px; }
+.team-choice { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; padding: 4px 0; }
+.team-choice input { width: auto; margin: 2px 0 0; }
+.team-choice small { color: #58636f; }
+.team-site-list { max-height: 190px; overflow-y: auto; margin-top: 6px; padding: 6px 12px; border: 1px solid #e3e6ea; border-radius: 8px; }
+.team-all-note { display: none; }
+.team-access:has(select option[data-all-projects="1"]:checked) .team-all-note { display: block; }
+.team-access:has(select option[data-all-projects="1"]:checked) :is(.team-scope, .team-site-list) { display: none; }
+.team-access:has(input[name="project_access"][value="all"]:checked) .team-site-list { display: none; }
+.team-activity { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid #eceef0; font-size: 12px; }
+.team-activity:first-of-type { margin-top: 10px; }
+.team-activity small { color: #58636f; }

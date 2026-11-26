@@ -65,7 +65,7 @@
         {{ $keyword->latest?->completed_at ? \Carbon\Carbon::parse($keyword->latest->completed_at)->format('M j, Y H:i') : 'Pending first run' }}
     </td>
     <td class="row-actions-cell">
-        @unless($keyword->archived_at)
+        @unless($keyword->archived_at || ! $canEdit)
             <button type="button" class="btn-view-detail btn-row-refresh" data-refresh-keyword="{{ $keyword->id }}" data-url="{{ route('projects.keywords.refresh', [$project->id, $keyword->id]) }}" data-term="{{ $keyword->term }}" title="Fetch the latest Google position for this keyword now">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" class="refresh-icon" aria-hidden="true"><path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6M16.5 3.5v3.2h-3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span data-refresh-label>Refresh</span>
@@ -74,13 +74,15 @@
         <a href="{{ route('keywords.show', $keyword->id) }}" class="btn-view-detail" title="View historical rankings & SERP evidence">
             History →
         </a>
-        @unless($keyword->archived_at)
+        @unless($keyword->archived_at || ! $canEdit)
             <a href="{{ route('projects.keywords.edit', [$project->id, $keyword->id]) }}" class="btn-view-detail" title="Edit this keyword">Edit</a>
         @endunless
+        @if($canEdit)
         <form method="post" action="{{ route('projects.keywords.destroy', [$project->id, $keyword->id]) }}" data-confirm-delete="{{ $keyword->term }}">
             @csrf
             @method('DELETE')
             <button type="submit" class="btn-view-detail btn-row-delete" title="Permanently delete this keyword and its ranking history">Delete</button>
         </form>
+        @endif
     </td>
 </tr>

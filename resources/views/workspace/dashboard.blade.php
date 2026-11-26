@@ -16,7 +16,8 @@
                 <button type="submit" name="days" value="90" class="days-chip {{ request('days', 30) == 90 ? 'active' : '' }}">90D</button>
             </rp-segmented>
         </form>
-        @if($sites->count() === 1)
+        @if(! $canEdit)
+        @elseif($sites->count() === 1)
             <a class="btn primary" href="{{ route('projects.keywords.create', $sites->first()->id) }}">
                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>
                 Add keywords
@@ -110,7 +111,9 @@
                 </div>
                 <h3>Start tracking your search visibility</h3>
                 <p>Create a project site and add your focus keywords. Observed rankings appear as soon as scheduled provider jobs finish.</p>
+                @if($canEdit)
                 <a class="btn primary" href="{{ route('sites') }}">Set up your first project →</a>
+                @endif
             </div>
         @else
             <div class="table-wrap">

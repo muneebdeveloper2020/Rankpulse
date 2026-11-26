@@ -26,6 +26,7 @@
         </div>
     </section>
     <aside class="detail-stack">
+        @if($canEdit)
         <div class="panel pad">
             <div class="eyebrow">AUTOMATE UPDATES</div><h2 style="font-size:17px">Schedule email reports</h2>
             <p class="muted" style="font-size:11px;line-height:1.7;margin:10px 0 20px">Reports are sent by the Hostinger cron job. Configure server email before enabling delivery.</p>
@@ -36,6 +37,7 @@
                 <button class="btn primary full" style="margin-top:17px" type="submit" {{ $sites->isEmpty()?'disabled':'' }}>Create schedule <span>→</span></button>
             </form>
         </div>
+        @endif
         <div class="panel pad"><div class="eyebrow">ACTIVE SCHEDULES</div><strong>{{ $schedules->where('active', true)->count() }}</strong><p class="helper">Scheduled for future delivery. Paused schedules stay in your workspace until archived.</p></div>
     </aside>
 </div>
@@ -45,6 +47,7 @@
         <div class="site-meta" style="display:block;padding:18px 0;border-top:1px solid var(--line)">
             <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><strong>{{ $schedule->site_name }}</strong><span class="status {{ $schedule->active?'found':'waiting' }}">{{ $schedule->active?'Active':'Paused' }}</span></div>
             <p class="helper">Next due: {{ $schedule->active ? $schedule->next_send_at : 'Paused' }}</p>
+            @if($canEdit)
             <form method="post" action="{{ route('reports.update',$schedule->id) }}" class="form-grid" style="margin-top:12px">@csrf @method('PATCH')
                 <label class="field">Recipient email<input type="email" name="recipient_email" value="{{ $schedule->recipient_email }}" required></label>
                 <label class="field">Frequency<select name="frequency"><option value="weekly" {{ $schedule->frequency==='weekly'?'selected':'' }}>Weekly</option><option value="monthly" {{ $schedule->frequency==='monthly'?'selected':'' }}>Monthly</option></select></label>
@@ -54,6 +57,9 @@
                 <form method="post" action="{{ route('reports.toggle',$schedule->id) }}">@csrf @method('PATCH')<button class="btn" type="submit">{{ $schedule->active ? 'Pause delivery' : 'Resume delivery' }}</button></form>
                 <form method="post" action="{{ route('reports.archive',$schedule->id) }}" onsubmit="return confirm('Archive this report schedule? Delivery history will remain available.')">@csrf @method('DELETE')<button class="btn" type="submit">Archive</button></form>
             </div>
+            @else
+            <p class="helper">{{ $schedule->recipient_email }} · {{ ucfirst($schedule->frequency) }}</p>
+            @endif
         </div>
     @empty
         <p class="helper">No report schedules created yet.</p>

@@ -10,28 +10,16 @@ use Illuminate\View\View;
 
 class SettingsController extends Controller
 {
-    private function membership(Request $request): object
-    {
-        $membership = DB::table('memberships')->join('organizations', 'organizations.id', '=', 'memberships.organization_id')
-            ->where('memberships.user_id', $request->user()->id)
-            ->select('memberships.role', 'organizations.id as organization_id', 'organizations.name as organization_name', 'organizations.combination_limit')
-            ->first();
-        abort_unless($membership, 403);
-
-        return $membership;
-    }
-
     public function index(Request $request): View
     {
-        $membership = $this->membership($request);
-        $org = (object) ['id' => $membership->organization_id, 'name' => $membership->organization_name, 'combination_limit' => $membership->combination_limit];
+        $org = $this->access($request)->org;
 
-        return view('workspace.settings', compact('membership', 'org'));
+        return view('workspace.settings', compact('org'));
     }
 
     public function profile(Request $request): RedirectResponse
     {
-        $membership = $this->membership($request);
+        $access = $this->access($request);
         $user = $request->user();
         $request->merge(['email' => strtolower((string) $request->input('email'))]);
         $data = $request->validate([
@@ -43,41 +31,32 @@ class SettingsController extends Controller
             $request->validate(['current_password' => ['required', 'current_password:web']]);
         }
         $user->update(['name' => $data['name'], 'email' => $email]);
-        $this->audit($membership->organization_id, $user->id, 'profile.updated');
+        $this->recordAudit($access->org->id, $user->id, 'profile.updated');
 
         return back()->with('success', 'Profile updated.');
     }
 
     public function password(Request $request): RedirectResponse
     {
-        $membership = $this->membership($request);
+        $access = $this->access($request);
         $data = $request->validate([
             'current_password' => ['required', 'current_password:web'],
             'password' => ['required', 'string', 'min:12', 'confirmed'],
         ]);
         $request->user()->update(['password' => $data['password']]);
         $request->session()->regenerate();
-        $this->audit($membership->organization_id, $request->user()->id, 'password.changed');
+        $this->recordAudit($access->org->id, $request->user()->id, 'password.changed');
 
         return back()->with('success', 'Password changed.');
     }
 
     public function workspace(Request $request): RedirectResponse
     {
-        $membership = $this->membership($request);
-        abort_unless($membership->role === 'owner', 403);
+        $access = $this->access($request);
         $data = $request->validate(['organization_name' => ['required', 'string', 'max:120']]);
-        DB::table('organizations')->where('id', $membership->organization_id)->update(['name' => $data['organization_name'], 'updated_at' => now()]);
-        $this->audit($membership->organization_id, $request->user()->id, 'workspace.renamed');
+        DB::table('organizations')->where('id', $access->org->id)->update(['name' => $data['organization_name'], 'updated_at' => now()]);
+        $this->recordAudit($access->org->id, $request->user()->id, 'workspace.renamed');
 
         return back()->with('success', 'Workspace name updated.');
-    }
-
-    private function audit(int $organizationId, int $userId, string $event): void
-    {
-        DB::table('audit_events')->insert([
-            'organization_id' => $organizationId, 'user_id' => $userId,
-            'event' => $event, 'metadata' => '{}', 'created_at' => now(), 'updated_at' => now(),
-        ]);
     }
 }

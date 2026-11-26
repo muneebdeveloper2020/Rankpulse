@@ -19,10 +19,9 @@ class ProjectController extends Controller
 {
     private function project(Request $request, int $siteId): array
     {
-        $org = DB::table('organizations')->join('memberships', 'organizations.id', '=', 'memberships.organization_id')
-            ->where('memberships.user_id', $request->user()->id)->select('organizations.*')->first();
-        abort_unless($org, 403);
-        $project = DB::table('sites')->where('organization_id', $org->id)->where('id', $siteId)->first();
+        $access = $this->access($request);
+        $org = $access->org;
+        $project = $access->sites()->where('sites.id', $siteId)->first();
         abort_unless($project, 404);
 
         return [$org, $project];
@@ -62,7 +61,7 @@ class ProjectController extends Controller
         [$org, $project] = $this->project($request, $siteId);
         [$countries, $languages] = $this->catalogs();
         $usage = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')
-            ->where('sites.organization_id', $org->id)->whereNull('tracked_keywords.archived_at')->count();
+            ->tap($this->access($request)->scopeSites())->whereNull('tracked_keywords.archived_at')->count();
 
         return view('projects.add-keywords', compact('org', 'project', 'countries', 'languages', 'usage'));
     }

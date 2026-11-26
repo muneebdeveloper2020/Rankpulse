@@ -29,10 +29,13 @@
     </div>
     <div class="project-hero-brand">
         <x-site-image :site="$project" class="project-hero-mark" />
+        @if($canEdit)
         <a href="{{ route('sites') }}#logo-{{ $project->id }}">{{ $project->logo_path ? 'Change logo' : 'Upload logo' }}</a>
+        @endif
     </div>
 </div>
 
+@if($canEdit)
 <div class="project-section-heading">
     <div>
         <div class="eyebrow">CHOOSE A STARTING POINT</div>
@@ -92,6 +95,7 @@
         </span>
     </a>
 </div>
+@endif
 
 @if($keywordCount || $promptCount)
 <div class="project-section-heading project-section-heading-lower">
@@ -120,7 +124,9 @@
         @if($keywords->isEmpty())
             <div class="project-activity-empty">
                 <p>No keywords tracked for this site yet.</p>
+                @if($canEdit)
                 <a class="btn primary btn-sm" href="{{ route('projects.keywords.create', $project->id) }}">Add your first keyword →</a>
+                @endif
             </div>
         @else
             <div class="project-activity-list">
@@ -158,7 +164,9 @@
         @if($prompts->isEmpty())
             <div class="project-activity-empty">
                 <p>No AI prompts tracked for this site yet.</p>
+                @if($canEdit)
                 <a class="btn primary btn-sm" href="{{ route('projects.prompts.create', $project->id) }}">Add your first prompt →</a>
+                @endif
             </div>
         @else
             <div class="project-activity-list">

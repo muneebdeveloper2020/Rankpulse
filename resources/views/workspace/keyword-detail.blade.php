@@ -4,6 +4,7 @@
 @section('content')
 <div class="page-head"><div><a class="text-link" href="{{ route('projects.keywords',$keyword->site_id) }}">← {{ $keyword->site_name }} keywords</a><div class="eyebrow" style="margin-top:22px">KEYWORD INTELLIGENCE</div><h1>{{ $keyword->term }}<span class="accent-dot">.</span></h1><p>{{ $keyword->site_name }} · {{ $keyword->site_domain }}</p></div><form method="get" class="range-select"><select name="days" onchange="this.form.submit()" aria-label="Date range"><option value="7" {{ request('days',30)==7?'selected':'' }}>Last 7 days</option><option value="30" {{ request('days',30)==30?'selected':'' }}>Last 30 days</option><option value="90" {{ request('days',30)==90?'selected':'' }}>Last 90 days</option></select></form></div><div class="context-line"><span class="context-pill">{{ $from }} <span>→</span> {{ $to }}</span><span>{{ $keyword->country_name }} · {{ strtoupper($keyword->language_code) }} · {{ ucfirst($keyword->device) }} · Top {{ config('rankpulse.depth') }}</span></div>
 <div class="detail-grid">
+    @if($canEdit)
     <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:end">
         @if($keyword->archived_at)
             <span class="status neutral">Archived · history retained</span>
@@ -14,6 +15,9 @@
             <form method="post" action="{{ route('keywords.archive',$keyword->id) }}" onsubmit="return confirm('Archive this combination? Ranking history will remain available.');">@csrf @method('PATCH')<button class="btn" type="submit">Archive</button></form>
         @endif
     </div>
+    @elseif($keyword->archived_at)
+    <div style="grid-column:1/-1"><span class="status neutral">Archived · history retained</span></div>
+    @endif
     <div class="detail-stack">
         <section class="panel pad">
             <div class="eyebrow">CURRENT CONTEXT</div><h2 style="font-size:17px">Tracking configuration</h2>
@@ -73,7 +77,7 @@
             @if($competitors->isEmpty())
                 <p class="helper">No competitors added for this site yet.</p>
             @endif
-            <a class="text-link" href="{{ route('sites') }}">Manage competitors →</a>
+            @if($canEdit)<a class="text-link" href="{{ route('sites') }}">Manage competitors →</a>@endif
         </section>
         <section class="panel pad"><div class="eyebrow">LATEST SUCCESSFUL CHECK</div><h2 style="font-size:17px">SERP elements observed</h2>
             @if($serpFeatures->isEmpty())

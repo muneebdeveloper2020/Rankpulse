@@ -20,17 +20,9 @@ use Throwable;
 
 class WorkspaceController extends Controller
 {
-    private function org(Request $request): object
-    {
-        $org = DB::table('organizations')->join('memberships', 'organizations.id', '=', 'memberships.organization_id')->where('memberships.user_id', $request->user()->id)->select('organizations.*')->first();
-        abort_unless($org, 403);
-
-        return $org;
-    }
-
     private function site(Request $request, int $id): object
     {
-        $site = DB::table('sites')->where('organization_id', $this->org($request)->id)->where('id', $id)->first();
+        $site = $this->access($request)->sites()->where('sites.id', $id)->first();
         abort_unless($site, 404);
 
         return $site;
@@ -38,7 +30,7 @@ class WorkspaceController extends Controller
 
     private function keyword(Request $request, int $id): object
     {
-        $keyword = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $this->org($request)->id)->where('tracked_keywords.id', $id)->select('tracked_keywords.*', 'sites.name as site_name', 'sites.domain as site_domain')->first();
+        $keyword = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($this->access($request)->scopeSites())->where('tracked_keywords.id', $id)->select('tracked_keywords.*', 'sites.name as site_name', 'sites.domain as site_domain')->first();
         abort_unless($keyword, 404);
 
         return $keyword;
@@ -55,20 +47,21 @@ class WorkspaceController extends Controller
 
     public function dashboard(Request $request): View
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         [$from, $to] = $this->range($request);
-        $sites = DB::table('sites')->where('organization_id', $org->id)->orderBy('name')->get();
-        $keywords = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->whereNull('tracked_keywords.archived_at')->select('tracked_keywords.*', 'sites.name as site_name', 'sites.domain as site_domain')->orderBy('tracked_keywords.term')->get();
+        $sites = $access->sites()->orderBy('name')->get();
+        $keywords = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($access->scopeSites())->whereNull('tracked_keywords.archived_at')->select('tracked_keywords.*', 'sites.name as site_name', 'sites.domain as site_domain')->orderBy('tracked_keywords.term')->get();
         $checks = DB::table('ranking_checks')->join('tracked_keywords', 'tracked_keywords.id', '=', 'ranking_checks.tracked_keyword_id')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->leftJoin('ranking_results', function ($join): void {
             $join->on('ranking_results.ranking_check_id', '=', 'ranking_checks.id')->where('ranking_results.kind', 'site');
-        })->where('sites.organization_id', $org->id)->whereNull('tracked_keywords.archived_at')->whereBetween('ranking_checks.check_date', [$from, $to])->where('ranking_checks.status', 'completed')->select('ranking_checks.*', 'ranking_results.position', 'ranking_results.ranking_url')->orderByDesc('ranking_checks.completed_at')->get()->groupBy('tracked_keyword_id');
+        })->tap($access->scopeSites())->whereNull('tracked_keywords.archived_at')->whereBetween('ranking_checks.check_date', [$from, $to])->where('ranking_checks.status', 'completed')->select('ranking_checks.*', 'ranking_results.position', 'ranking_results.ranking_url')->orderByDesc('ranking_checks.completed_at')->get()->groupBy('tracked_keyword_id');
         $latest = $checks->map(fn ($history) => $history->first());
         $found = $latest->filter(fn ($check) => $check->position !== null);
         $metrics = [
             'tracked' => $keywords->count(), 'checked' => $latest->count(), 'found' => $found->count(),
             'found_percent' => $latest->count() ? round(100 * $found->count() / $latest->count(), 1) : null,
             'average_rank' => $found->count() ? round($found->avg('position'), 1) : null,
-            'pending' => DB::table('ranking_checks')->join('tracked_keywords', 'tracked_keywords.id', '=', 'ranking_checks.tracked_keyword_id')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->whereNull('tracked_keywords.archived_at')->whereIn('ranking_checks.status', ['submitting', 'submitted'])->count(),
+            'pending' => DB::table('ranking_checks')->join('tracked_keywords', 'tracked_keywords.id', '=', 'ranking_checks.tracked_keyword_id')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($access->scopeSites())->whereNull('tracked_keywords.archived_at')->whereIn('ranking_checks.status', ['submitting', 'submitted'])->count(),
             'improved' => 0, 'declined' => 0, 'unchanged' => 0, 'newly_found' => 0, 'lost' => 0,
         ];
         foreach ($keywords as $keyword) {
@@ -103,8 +96,9 @@ class WorkspaceController extends Controller
 
     public function sites(Request $request): View
     {
-        $org = $this->org($request);
-        $sites = DB::table('sites')->where('organization_id', $org->id)->orderBy('name')->get();
+        $access = $this->access($request);
+        $org = $access->org;
+        $sites = $access->sites()->orderBy('name')->get();
         foreach ($sites as $site) {
             $site->keyword_count = DB::table('tracked_keywords')->where('site_id', $site->id)->whereNull('archived_at')->count();
             $site->prompt_count = DB::table('ai_prompts')->where('site_id', $site->id)->whereNull('archived_at')->count();
@@ -116,16 +110,18 @@ class WorkspaceController extends Controller
 
     public function addSite(Request $request, RankExtractor $extractor): RedirectResponse
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         $data = $request->validate(['name' => ['required', 'string', 'max:120'], 'domain' => ['required', 'string', 'max:255']]);
         $domain = $extractor->normalizeDomain($data['domain']);
         if (! preg_match('/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/', $domain)) {
             return back()->withErrors(['domain' => 'Enter a valid domain such as example.com.'])->withInput();
         }
         if (DB::table('sites')->where('organization_id', $org->id)->where('domain', $domain)->exists()) {
-            return back()->withErrors(['domain' => 'This site is already in your workspace.'])->withInput();
+            return back()->withErrors(['domain' => $access->isRestricted() ? 'This domain cannot be added. Ask an Owner or Administrator for access.' : 'This site is already in your workspace.'])->withInput();
         }
         $id = DB::table('sites')->insertGetId(['organization_id' => $org->id, 'name' => $data['name'], 'domain' => $domain, 'created_at' => now(), 'updated_at' => now()]);
+        $access->grantSite($id);
         $this->audit($request, $org->id, 'site.created', ['site_id' => $id]);
 
         return redirect()->route('projects.show', $id)->with('success', 'Project created. Choose keywords or AI prompts to start tracking.');
@@ -193,7 +189,8 @@ class WorkspaceController extends Controller
 
     public function keywords(Request $request): View
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         [$from, $to] = $this->range($request);
         $countries = DB::table('serp_locations')->orderBy('name')->get();
         if ($countries->isEmpty()) {
@@ -203,9 +200,9 @@ class WorkspaceController extends Controller
         if ($languages->isEmpty()) {
             $languages = collect(['en' => 'English', 'no' => 'Norwegian', 'sv' => 'Swedish', 'da' => 'Danish', 'ar' => 'Arabic'])->map(fn ($name, $code) => (object) ['language_code' => $code, 'name' => $name])->values();
         }
-        $sites = DB::table('sites')->where('organization_id', $org->id)->orderBy('name')->get();
-        $usage = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->whereNull('tracked_keywords.archived_at')->count();
-        $query = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->select('tracked_keywords.*', 'sites.name as site_name', 'sites.domain as site_domain');
+        $sites = $access->sites()->orderBy('name')->get();
+        $usage = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($access->scopeSites())->whereNull('tracked_keywords.archived_at')->count();
+        $query = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($access->scopeSites())->select('tracked_keywords.*', 'sites.name as site_name', 'sites.domain as site_domain');
         $status = $request->query('status') === 'archived' ? 'archived' : 'current';
         if ($status === 'archived') {
             $query->whereNotNull('tracked_keywords.archived_at');
@@ -262,7 +259,8 @@ class WorkspaceController extends Controller
 
     public function addKeywords(Request $request): RedirectResponse
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         $data = $request->validate(['site_id' => ['required', 'integer'], 'terms' => ['required', 'string', 'max:25000'], 'country_code' => ['required', 'string', 'size:2'], 'language_code' => ['required', 'string', 'max:8'], 'device' => ['required', 'in:desktop,mobile'], 'frequency_days' => ['required', 'integer', 'in:1,3,7']]);
         $data['country_code'] = strtoupper($data['country_code']);
         $site = $this->site($request, (int) $data['site_id']);
@@ -310,7 +308,8 @@ class WorkspaceController extends Controller
 
     public function keywordDetail(Request $request, int $id, RankExtractor $extractor): View
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         $keyword = $this->keyword($request, $id);
         $project = $this->site($request, $keyword->site_id);
         $keyword->country_name = DB::table('serp_locations')->where('country_code', $keyword->country_code)->value('name') ?? config('rankpulse.countries.'.$keyword->country_code.'.name', $keyword->country_code);
@@ -398,7 +397,8 @@ class WorkspaceController extends Controller
         if (! $keyword->archived_at) {
             return back()->with('success', 'Combination is already current.');
         }
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         $restored = DB::transaction(function () use ($org, $id): bool {
             DB::table('organizations')->where('id', $org->id)->lockForUpdate()->first();
             $used = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->whereNull('tracked_keywords.archived_at')->count();
@@ -464,11 +464,12 @@ class WorkspaceController extends Controller
 
     public function exportCsv(Request $request): StreamedResponse
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         [$from, $to] = $this->range($request);
         $rows = DB::table('ranking_checks')->join('tracked_keywords', 'tracked_keywords.id', '=', 'ranking_checks.tracked_keyword_id')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->leftJoin('ranking_results', function ($join): void {
             $join->on('ranking_results.ranking_check_id', '=', 'ranking_checks.id')->where('ranking_results.kind', 'site');
-        })->where('sites.organization_id', $org->id)->whereBetween('ranking_checks.check_date', [$from, $to])->select('sites.name as site', 'sites.domain', 'tracked_keywords.term', 'tracked_keywords.country_code', 'tracked_keywords.language_code', 'tracked_keywords.device', 'ranking_checks.check_date', 'ranking_checks.status', 'ranking_checks.depth', 'ranking_results.position', 'ranking_results.ranking_url')->orderBy('ranking_checks.check_date')->get();
+        })->tap($access->scopeSites())->whereBetween('ranking_checks.check_date', [$from, $to])->select('sites.name as site', 'sites.domain', 'tracked_keywords.term', 'tracked_keywords.country_code', 'tracked_keywords.language_code', 'tracked_keywords.device', 'ranking_checks.check_date', 'ranking_checks.status', 'ranking_checks.depth', 'ranking_results.position', 'ranking_results.ranking_url')->orderBy('ranking_checks.check_date')->get();
 
         return response()->streamDownload(function () use ($rows): void {
             $file = fopen('php://output', 'w');
@@ -482,18 +483,19 @@ class WorkspaceController extends Controller
 
     public function health(Request $request): View
     {
-        $org = $this->org($request);
-        $usage = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->whereNull('tracked_keywords.archived_at')->count();
-        $checks = DB::table('ranking_checks')->join('tracked_keywords', 'tracked_keywords.id', '=', 'ranking_checks.tracked_keyword_id')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->select('ranking_checks.*', 'tracked_keywords.term')->orderByDesc('ranking_checks.created_at')->limit(30)->get();
-        $spend = DB::table('ranking_checks')->join('tracked_keywords', 'tracked_keywords.id', '=', 'ranking_checks.tracked_keyword_id')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->whereDate('ranking_checks.check_date', today())->sum('ranking_checks.cost_usd');
-        $projectedMonthlyChecks = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->where('sites.organization_id', $org->id)->whereNull('tracked_keywords.archived_at')->where('tracked_keywords.active', true)->pluck('frequency_days')->sum(fn ($days) => (int) ceil(30 / max(1, (int) $days)));
+        $access = $this->access($request);
+        $org = $access->org;
+        $usage = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($access->scopeSites())->whereNull('tracked_keywords.archived_at')->count();
+        $checks = DB::table('ranking_checks')->join('tracked_keywords', 'tracked_keywords.id', '=', 'ranking_checks.tracked_keyword_id')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($access->scopeSites())->select('ranking_checks.*', 'tracked_keywords.term')->orderByDesc('ranking_checks.created_at')->limit(30)->get();
+        $spend = DB::table('ranking_checks')->join('tracked_keywords', 'tracked_keywords.id', '=', 'ranking_checks.tracked_keyword_id')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($access->scopeSites())->whereDate('ranking_checks.check_date', today())->sum('ranking_checks.cost_usd');
+        $projectedMonthlyChecks = DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')->tap($access->scopeSites())->whereNull('tracked_keywords.archived_at')->where('tracked_keywords.active', true)->pluck('frequency_days')->sum(fn ($days) => (int) ceil(30 / max(1, (int) $days)));
         $aiChecks = DB::table('ai_checks')->join('ai_prompts', 'ai_prompts.id', '=', 'ai_checks.ai_prompt_id')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')
-            ->where('sites.organization_id', $org->id)->select('ai_checks.*', 'ai_prompts.prompt', 'ai_prompts.platform')
+            ->tap($access->scopeSites())->select('ai_checks.*', 'ai_prompts.prompt', 'ai_prompts.platform')
             ->orderByDesc('ai_checks.created_at')->limit(30)->get();
         $aiSpend = DB::table('ai_checks')->join('ai_prompts', 'ai_prompts.id', '=', 'ai_checks.ai_prompt_id')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')
-            ->where('sites.organization_id', $org->id)->whereDate('ai_checks.check_date', today())->sum('ai_checks.cost_usd');
+            ->tap($access->scopeSites())->whereDate('ai_checks.check_date', today())->sum('ai_checks.cost_usd');
         $projectedMonthlyAiChecks = DB::table('ai_prompts')->join('sites', 'sites.id', '=', 'ai_prompts.site_id')
-            ->where('sites.organization_id', $org->id)->whereNull('ai_prompts.archived_at')->where('ai_prompts.active', true)
+            ->tap($access->scopeSites())->whereNull('ai_prompts.archived_at')->where('ai_prompts.active', true)
             ->pluck('frequency_days')->sum(fn ($days) => (int) ceil(30 / max(1, (int) $days)));
 
         return view('workspace.health', compact('org', 'usage', 'checks', 'spend', 'projectedMonthlyChecks', 'aiChecks', 'aiSpend', 'projectedMonthlyAiChecks'));
@@ -504,20 +506,21 @@ class WorkspaceController extends Controller
      */
     public function runCollection(Request $request, RankCollectionService $collector): JsonResponse
     {
-        $org = $this->org($request);
+        $access = $this->access($request);
+        $org = $access->org;
         if (! ProviderConfig::configured()) {
             return response()->json(['message' => 'The search provider is not configured.'], 409);
         }
 
         $lock = Cache::lock('rankpulse:collect-now', 120);
         if (! $lock->get()) {
-            return response()->json(['busy' => true, 'submitted' => 0, 'completed' => 0, 'failed' => 0, 'remaining' => $collector->dueCount($org->id)], 202);
+            return response()->json(['busy' => true, 'submitted' => 0, 'completed' => 0, 'failed' => 0, 'remaining' => $collector->dueCount($org->id, $access->scopeSites())], 202);
         }
 
         try {
             set_time_limit(120);
             config()->set('rankpulse.batch_size', min(3, (int) config('rankpulse.batch_size')));
-            $result = $collector->run();
+            $result = $collector->run($access->scopeSites());
         } catch (Throwable $exception) {
             report($exception);
 
@@ -526,7 +529,7 @@ class WorkspaceController extends Controller
             $lock->release();
         }
 
-        return response()->json($result + ['busy' => false, 'remaining' => $collector->dueCount($org->id)]);
+        return response()->json($result + ['busy' => false, 'remaining' => $collector->dueCount($org->id, $access->scopeSites())]);
     }
 
     /** @param array<string, mixed> $metadata */

@@ -13,9 +13,10 @@
 </head>
 <body>
 @php
-    $navProjects = \Illuminate\Support\Facades\DB::table('sites')->where('organization_id', $org->id)->orderBy('name')->get();
+    $navProjects = $access->sites()->orderBy('name')->get();
     $activeProject = $project ?? $navProjects->firstWhere('id', (int) request()->query('site'));
-    $liveDue = \App\Services\Serp\ProviderConfig::answersImmediately() ? app(\App\Services\RankCollectionService::class)->dueCount($org->id) : 0;
+    $canCreateProjects = $access->can(\App\Services\Access\WorkspaceAccess::CreateProjects);
+    $liveDue = $canEdit && \App\Services\Serp\ProviderConfig::answersImmediately() ? app(\App\Services\RankCollectionService::class)->dueCount($org->id, $access->scopeSites()) : 0;
 @endphp
 <rp-app-shell class="app-shell">
     <aside class="sidebar" id="sidebar">
@@ -53,10 +54,12 @@
                         <span>{{ $navProject->name }}<small>{{ $navProject->domain }}</small></span>
                     </a>
                 @endforeach
+                @if($canCreateProjects)
                 <button class="switcher-add" type="button" aria-haspopup="dialog" aria-controls="project-create-dialog">
                     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" class="nav-icon" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>
                     <span>Add New URL</span>
                 </button>
+                @endif
             </div>
         </details>
 
@@ -108,7 +111,7 @@
                 @csrf
                 <button class="profile" type="submit" aria-label="Sign out" title="Sign out">
                     <span class="profile-avatar">{{ strtoupper(mb_substr(auth()->user()->name, 0, 1)) }}</span>
-                    <span>{{ auth()->user()->name }}<small>Sign out</small></span>
+                    <span>{{ auth()->user()->name }}<small>{{ $access->role->label() }} · Sign out</small></span>
                     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="profile-arrow" aria-hidden="true"><path d="M6 14l8-8M6 6h8v8"/></svg>
                 </button>
             </form>
@@ -143,6 +146,7 @@
         </main>
     </div>
 </rp-app-shell>
+@if($canCreateProjects)
 <dialog class="project-create-dialog" id="project-create-dialog" aria-labelledby="project-create-title" data-open-on-errors="{{ old('project_modal') ? 'true' : 'false' }}">
     <div class="project-dialog-head">
         <span class="project-dialog-icon" aria-hidden="true">+</span>
@@ -171,6 +175,7 @@
         </div>
     </form>
 </dialog>
+@endif
 @if($liveDue > 0)
 <script>
 (() => {

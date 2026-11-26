@@ -6,6 +6,8 @@ use App\Services\Serp\ProviderConfig;
 use App\Services\Serp\ProviderSubmissionRejected;
 use App\Services\Serp\SerpProvider;
 use Carbon\Carbon;
+use Closure;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
@@ -14,20 +16,25 @@ class RankCollectionService
     public function __construct(private SerpProvider $provider, private RankExtractor $extractor) {}
 
     /** @return array{submitted: int, completed: int, failed: int} */
-    public function run(): array
+    public function run(?Closure $siteScope = null): array
     {
         $this->reconcileUnknown();
-        $submitted = $this->submitDue();
-        [$completed, $failed] = $this->collectSubmitted();
+        $submitted = $this->submitDue($siteScope);
+        [$completed, $failed] = $this->collectSubmitted($siteScope);
         DB::table('ranking_checks')->where('completed_at', '<', now()->subDays((int) config('rankpulse.evidence_retention_days')))->whereNotNull('serp_evidence')->update(['serp_evidence' => null]);
 
         return compact('submitted', 'completed', 'failed');
     }
 
+    private function siteIds(Closure $siteScope): Builder
+    {
+        return DB::table('sites')->select('sites.id')->tap($siteScope);
+    }
+
     /**
      * Number of this workspace's keywords the next collection run would submit, or zero when today's task cap is used up.
      */
-    public function dueCount(int $organizationId): int
+    public function dueCount(int $organizationId, ?Closure $siteScope = null): int
     {
         if (! ProviderConfig::configured()) {
             return 0;
@@ -38,7 +45,7 @@ class RankCollectionService
         }
 
         return DB::table('tracked_keywords')->join('sites', 'sites.id', '=', 'tracked_keywords.site_id')
-            ->where('sites.organization_id', $organizationId)->where('tracked_keywords.active', true)->whereNull('tracked_keywords.archived_at')
+            ->where('sites.organization_id', $organizationId)->when($siteScope !== null, fn ($query) => $query->tap($siteScope))->where('tracked_keywords.active', true)->whereNull('tracked_keywords.archived_at')
             ->where(function ($query): void {
                 $query->whereNull('tracked_keywords.next_check_at')->orWhere('tracked_keywords.next_check_at', '<=', now());
             })->count();
@@ -62,7 +69,7 @@ class RankCollectionService
         }
     }
 
-    private function submitDue(): int
+    private function submitDue(?Closure $siteScope): int
     {
         if (! ProviderConfig::configured()) {
             return 0;
@@ -76,7 +83,7 @@ class RankCollectionService
             return 0;
         }
 
-        $due = DB::table('tracked_keywords')->where('active', true)->whereNull('archived_at')->where(function ($query): void {
+        $due = DB::table('tracked_keywords')->when($siteScope !== null, fn ($query) => $query->whereIn('site_id', $this->siteIds($siteScope)))->where('active', true)->whereNull('archived_at')->where(function ($query): void {
             $query->whereNull('next_check_at')->orWhere('next_check_at', '<=', now());
         })->orderBy('next_check_at')->limit($limit)->get();
 
@@ -172,11 +179,11 @@ class RankCollectionService
     }
 
     /** @return array{int, int} */
-    private function collectSubmitted(): array
+    private function collectSubmitted(?Closure $siteScope): array
     {
         $completed = 0;
         $failed = 0;
-        $checks = DB::table('ranking_checks')->where('status', 'submitted')->orderBy('submitted_at')->limit((int) config('rankpulse.batch_size'))->get();
+        $checks = DB::table('ranking_checks')->where('status', 'submitted')->when($siteScope !== null, fn ($query) => $query->whereIn('tracked_keyword_id', DB::table('tracked_keywords')->select('id')->whereIn('site_id', $this->siteIds($siteScope))))->orderBy('submitted_at')->limit((int) config('rankpulse.batch_size'))->get();
 
         foreach ($checks as $check) {
             try {

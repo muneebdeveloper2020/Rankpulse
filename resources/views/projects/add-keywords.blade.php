@@ -17,6 +17,7 @@
         <h1>Add keywords<span class="accent-dot">.</span></h1>
         <p>Configure search queries, target markets, and devices. Each selected device creates a distinct tracked combination.</p>
     </div>
+    @unless($access->isRestricted())
     <div class="project-cap-widget">
         <div class="cap-header">
             <span class="cap-label">Workspace Capacity</span>
@@ -30,6 +31,7 @@
             <span>Limit: {{ $org->combination_limit }}</span>
         </div>
     </div>
+    @endunless
 </div>
 
 <rp-navigation class="project-subnav" role="navigation" aria-label="Project sections">

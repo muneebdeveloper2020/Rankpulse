@@ -22,6 +22,7 @@
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="btn-icon" aria-hidden="true"><path d="M4 14v2a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2M10 3v10M6 8l4 4 4-4" stroke-linecap="round" stroke-linejoin="round"/></svg>
             Export CSV
         </a>
+        @if($canEdit)
         <a class="btn btn-ghost" href="{{ route('projects.prompts.create', $project->id) }}">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="btn-icon" aria-hidden="true"><path d="M10 2l1.8 5.4L17 9.2l-5.2 1.8L10 16.4l-1.8-5.4L3 9.2l5.2-1.8L10 2z"/></svg>
             Add AI prompts
@@ -30,6 +31,7 @@
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" class="btn-icon" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>
             Add keywords
         </a>
+        @endif
     </div>
 </div>
 
@@ -42,10 +44,12 @@
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="nav-sub-icon" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="M14 14l4 4" stroke-linecap="round"/></svg>
         Tracked keywords
     </a>
+    @if($canEdit)
     <a href="{{ route('projects.keywords.create', $project->id) }}">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="nav-sub-icon" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke-linecap="round"/></svg>
         Add keywords
     </a>
+    @endif
     <a href="{{ route('ai.index', ['site' => $project->id]) }}">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="nav-sub-icon" aria-hidden="true"><path d="M10 2l1.8 5.4L17 9.2l-5.2 1.8L10 16.4l-1.8-5.4L3 9.2l5.2-1.8L10 2z"/></svg>
         AI visibility
@@ -92,9 +96,11 @@
             </span>
             <h3>{{ $metrics['tracked'] ? 'Waiting for provider checks' : 'No keywords tracked yet' }}</h3>
             <p>{{ $metrics['tracked'] ? 'Your keywords are configured. The trend chart populates automatically as scheduled provider jobs finish.' : 'Add your first keywords to begin recording historical Google positions.' }}</p>
+            @if($canEdit || $metrics['tracked'])
             <a class="btn primary" href="{{ $metrics['tracked'] ? route('health') : route('projects.keywords.create', $project->id) }}">
                 {{ $metrics['tracked'] ? 'Check collection health →' : 'Add keywords →' }}
             </a>
+            @endif
         </div>
     @else
         @php
@@ -186,7 +192,9 @@
             </div>
             <h3>No keywords match your filter</h3>
             <p>{{ $status === 'archived' ? 'No archived keywords match the selected criteria.' : 'Add keywords to this project or adjust your filters above.' }}</p>
+            @if($canEdit)
             <a class="btn primary" href="{{ route('projects.keywords.create', $project->id) }}">Add keywords to project →</a>
+            @endif
         </div>
     @else
         <div class="notice" id="keyword-refresh-notice" role="status" aria-live="polite" hidden></div>
