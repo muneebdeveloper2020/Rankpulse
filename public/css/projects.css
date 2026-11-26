@@ -1202,3 +1202,29 @@ body:has(.project-subnav) { overflow-x: hidden; }
     .builder-head-controls, .keyword-builder-footer > div { flex-wrap: wrap; }
     .project-prompt-form { padding: 18px !important; }
 }
+
+/* Per-keyword live refresh */
+.btn-row-refresh {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: none;
+    font-family: inherit;
+    cursor: pointer;
+    vertical-align: middle;
+}
+.btn-row-refresh .refresh-icon { width: 12px; height: 12px; flex: none; }
+.btn-row-refresh:disabled { cursor: progress; opacity: .7; }
+.btn-row-refresh:disabled:hover { background: none; }
+.btn-row-refresh.is-refreshing .refresh-icon { animation: notice-spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .btn-row-refresh.is-refreshing .refresh-icon { animation-duration: 2.4s; } }
+.rank-url {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: none;
+}
+.rank-url:hover { text-decoration: underline; }
+#keyword-refresh-notice { margin: 0 0 14px; }

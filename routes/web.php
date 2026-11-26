@@ -30,6 +30,7 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/projects/{siteId}/keywords', [ProjectController::class, 'storeKeywords'])->whereNumber('siteId')->middleware('throttle:20,1')->name('projects.keywords.store');
     Route::get('/projects/{siteId}/keywords/{id}/edit', [ProjectController::class, 'editKeyword'])->whereNumber('siteId')->whereNumber('id')->name('projects.keywords.edit');
     Route::patch('/projects/{siteId}/keywords/{id}', [ProjectController::class, 'updateKeyword'])->whereNumber('siteId')->whereNumber('id')->name('projects.keywords.update');
+    Route::post('/projects/{siteId}/keywords/{id}/refresh', [ProjectController::class, 'refreshKeyword'])->whereNumber('siteId')->whereNumber('id')->middleware('throttle:30,1')->name('projects.keywords.refresh');
     Route::delete('/projects/{siteId}/keywords/{id}', [ProjectController::class, 'destroyKeyword'])->whereNumber('siteId')->whereNumber('id')->name('projects.keywords.destroy');
     Route::get('/projects/{siteId}/prompts/new', [ProjectController::class, 'addPrompts'])->whereNumber('siteId')->name('projects.prompts.create');
     Route::get('/keywords', [WorkspaceController::class, 'keywords'])->name('keywords');

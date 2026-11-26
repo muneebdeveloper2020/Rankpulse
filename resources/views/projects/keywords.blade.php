@@ -62,63 +62,8 @@
     <span class="context-meta">Google organic · Checked depth: Top {{ config('rankpulse.depth') }} · Desktop & mobile measured independently</span>
 </div>
 
-<div class="metrics">
-    <div class="metric-card">
-        <div class="metric-label">
-            <span>Tracked combinations</span>
-            <span class="metric-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="6" height="6" rx="1.5"/><rect x="11" y="3" width="6" height="6" rx="1.5"/><rect x="3" y="11" width="6" height="6" rx="1.5"/><rect x="11" y="11" width="6" height="6" rx="1.5"/></svg>
-            </span>
-        </div>
-        <strong>{{ $metrics['tracked'] }}</strong>
-        <small>Active keywords for this project</small>
-        <div class="metric-bar purple"></div>
-    </div>
-
-    <div class="metric-card">
-        <div class="metric-label">
-            <span>Visibility in Top {{ config('rankpulse.depth') }}</span>
-            <span class="metric-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17l6-6 4 4 4-8M17 7h-4M17 7v4" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-        </div>
-        <strong>{{ $metrics['checked'] ? round(100 * $metrics['found'] / $metrics['checked']) . '%' : '—' }}</strong>
-        <small>{{ $metrics['found'] }} of {{ $metrics['checked'] }} checked combinations ranked</small>
-        <div class="metric-bar teal"></div>
-    </div>
-
-    <div class="metric-card">
-        <div class="metric-label">
-            <span>Average position</span>
-            <span class="metric-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3"/></svg>
-            </span>
-        </div>
-        <strong>{{ $metrics['average'] ? '#' . $metrics['average'] : '—' }}</strong>
-        <small>Calculated among found rankings only</small>
-        <div class="metric-bar blue"></div>
-    </div>
-
-    <div class="metric-card">
-        <div class="metric-label">
-            <span>Rank movement</span>
-            <span class="metric-icon" aria-hidden="true">
-                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 14l3-3 3 3M7 6l3 3 3-3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-        </div>
-        <strong class="movement-summary">
-            <span class="move up" title="Keywords improved">
-                <svg viewBox="0 0 16 16" fill="currentColor" class="move-arrow" aria-hidden="true"><path d="M8 3.5l4.5 5h-3v4h-3v-4h-3z"/></svg>
-                {{ $metrics['improved'] }}
-            </span>
-            <span class="move down" title="Keywords declined">
-                <svg viewBox="0 0 16 16" fill="currentColor" class="move-arrow" aria-hidden="true"><path d="M8 12.5l-4.5-5h3v-4h3v4h3z"/></svg>
-                {{ $metrics['declined'] }}
-            </span>
-        </strong>
-        <small>Movement since previous completed check</small>
-        <div class="metric-bar amber"></div>
-    </div>
+<div class="metrics" data-keyword-metrics>
+    @include('projects.keyword-metrics', ['metrics' => $metrics])
 </div>
 
 <section class="panel project-trend">
@@ -244,7 +189,8 @@
             <a class="btn primary" href="{{ route('projects.keywords.create', $project->id) }}">Add keywords to project →</a>
         </div>
     @else
-        <div class="table-wrap">
+        <div class="notice" id="keyword-refresh-notice" role="status" aria-live="polite" hidden></div>
+        <div class="table-wrap" data-keyword-table data-token="{{ csrf_token() }}" data-days="{{ $days }}">
             <table>
                 <thead>
                     <tr>
@@ -260,83 +206,7 @@
                 </thead>
                 <tbody>
                     @foreach($keywords as $keyword)
-                        <tr>
-                            <td>
-                                <a class="row-title" href="{{ route('keywords.show', $keyword->id) }}">{{ $keyword->term }}</a>
-                                <small class="row-sub">{{ $project->domain }}</small>
-                            </td>
-                            <td>
-                                <span class="country-tag">{{ $keyword->country_code }}</span>
-                                <span class="lang-tag">{{ strtoupper($keyword->language_code) }}</span>
-                            </td>
-                            <td>
-                                <span class="device-badge {{ $keyword->device }}">
-                                    @if($keyword->device === 'desktop')
-                                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" class="badge-icon" aria-hidden="true"><rect x="1" y="2" width="14" height="9" rx="1.5"/><path d="M6 14h4M8 11v3"/></svg>
-                                        Desktop
-                                    @else
-                                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" class="badge-icon" aria-hidden="true"><rect x="4" y="1" width="8" height="14" rx="2"/><circle cx="8" cy="12" r="0.8" fill="currentColor"/></svg>
-                                        Mobile
-                                    @endif
-                                </span>
-                            </td>
-                            <td>
-                                @if($keyword->latest?->position)
-                                    <span class="rank-badge rank-top">
-                                        #{{ $keyword->latest->position }}
-                                    </span>
-                                @elseif($keyword->latest)
-                                    <span class="status neutral" title="Checked top {{ $keyword->latest->depth }}, not ranked">
-                                        Outside top {{ $keyword->latest->depth }}
-                                    </span>
-                                @else
-                                    <span class="status waiting">Waiting check</span>
-                                @endif
-                            </td>
-                            <td>
-                                @if($keyword->movement === null)
-                                    <span class="muted">—</span>
-                                @elseif($keyword->movement > 0)
-                                    <span class="move up" title="Moved up {{ $keyword->movement }} positions">
-                                        ↑ {{ $keyword->movement }}
-                                    </span>
-                                @elseif($keyword->movement < 0)
-                                    <span class="move down" title="Dropped {{ abs($keyword->movement) }} positions">
-                                        ↓ {{ abs($keyword->movement) }}
-                                    </span>
-                                @else
-                                    <span class="move flat" title="No change in position">—</span>
-                                @endif
-                            </td>
-                            <td>
-                                @if($keyword->archived_at)
-                                    <span class="status neutral">Archived</span>
-                                @elseif(!$keyword->active)
-                                    <span class="status waiting">Paused</span>
-                                @else
-                                    <span class="status {{ $keyword->collection?->status === 'completed' ? 'found' : ($keyword->collection?->status === 'failed' || $keyword->collection?->status === 'submission_unknown' ? 'failed' : 'waiting') }}">
-                                        <span class="status-indicator-dot"></span>
-                                        {{ $keyword->collection?->status ? str_replace('_', ' ', ucfirst($keyword->collection->status)) : 'Waiting' }}
-                                    </span>
-                                @endif
-                            </td>
-                            <td class="muted">
-                                {{ $keyword->latest?->completed_at ? \Carbon\Carbon::parse($keyword->latest->completed_at)->format('M j, Y H:i') : 'Pending first run' }}
-                            </td>
-                            <td class="row-actions-cell">
-                                <a href="{{ route('keywords.show', $keyword->id) }}" class="btn-view-detail" title="View historical rankings & SERP evidence">
-                                    History →
-                                </a>
-                                @unless($keyword->archived_at)
-                                    <a href="{{ route('projects.keywords.edit', [$project->id, $keyword->id]) }}" class="btn-view-detail" title="Edit this keyword">Edit</a>
-                                @endunless
-                                <form method="post" action="{{ route('projects.keywords.destroy', [$project->id, $keyword->id]) }}" data-confirm-delete="{{ $keyword->term }}">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="btn-view-detail btn-row-delete" title="Permanently delete this keyword and its ranking history">Delete</button>
-                                </form>
-                            </td>
-                        </tr>
+                        @include('projects.keyword-list-row', ['keyword' => $keyword, 'project' => $project])
                     @endforeach
                 </tbody>
             </table>
@@ -351,12 +221,98 @@
 </div>
 
 <script>
-document.querySelectorAll('form[data-confirm-delete]').forEach(form => {
-    form.addEventListener('submit', event => {
-        if (!confirm(`Delete "${form.dataset.confirmDelete}"? Its ranking history will be permanently removed. This cannot be undone.`)) {
-            event.preventDefault();
-        }
-    });
+document.addEventListener('submit', event => {
+    const form = event.target.closest('form[data-confirm-delete]');
+    if (form && !confirm(`Delete "${form.dataset.confirmDelete}"? Its ranking history will be permanently removed. This cannot be undone.`)) {
+        event.preventDefault();
+    }
 });
+
+(() => {
+    const table = document.querySelector('[data-keyword-table]');
+    if (!table) { return; }
+    const notice = document.getElementById('keyword-refresh-notice');
+    const metrics = document.querySelector('[data-keyword-metrics]');
+    const refreshing = new Set();
+    const maxPolls = 6;
+
+    const showNotice = (message, failed) => {
+        notice.className = 'notice ' + (failed ? 'error' : 'success');
+        notice.setAttribute('role', failed ? 'alert' : 'status');
+        notice.textContent = message;
+        notice.hidden = false;
+    };
+    const markBusy = (id, busy) => {
+        const button = table.querySelector(`[data-refresh-keyword="${id}"]`);
+        if (!button) { return; }
+        button.disabled = busy;
+        button.classList.toggle('is-refreshing', busy);
+        button.setAttribute('aria-busy', busy ? 'true' : 'false');
+        button.querySelector('[data-refresh-label]').textContent = busy ? 'Refreshing…' : 'Refresh';
+    };
+    const applyUpdate = (id, data) => {
+        const row = table.querySelector(`[data-keyword-row="${id}"]`);
+        if (row && typeof data.row === 'string') {
+            const template = document.createElement('template');
+            template.innerHTML = data.row.trim();
+            if (template.content.firstElementChild) { row.replaceWith(template.content.firstElementChild); }
+        }
+        if (metrics && typeof data.metrics === 'string') { metrics.innerHTML = data.metrics; }
+        markBusy(id, refreshing.has(id));
+    };
+    const send = async url => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 125000);
+        try {
+            const response = await fetch(url, {
+                method: 'POST', credentials: 'same-origin', signal: controller.signal,
+                headers: { 'X-CSRF-TOKEN': table.dataset.token, 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ days: Number(table.dataset.days) || 30 }),
+            });
+
+            return { response, data: await response.json().catch(() => ({})) };
+        } finally {
+            clearTimeout(timer);
+        }
+    };
+    const failureMessage = (response, data) => {
+        if (data.state && data.message) { return data.message; }
+        if (response.status === 419) { return 'Your session expired. Reload the page and try again.'; }
+        if (response.status === 429) { return 'Too many refresh requests. Wait a minute and try again.'; }
+        if (response.status === 404) { return 'This keyword no longer exists. Reload the page.'; }
+
+        return 'The refresh failed (HTTP ' + response.status + '). Please try again.';
+    };
+    const refresh = async (id, url, term) => {
+        if (refreshing.has(id)) { return; }
+        refreshing.add(id);
+        markBusy(id, true);
+        try {
+            for (let poll = 0; ; poll++) {
+                const { response, data } = await send(url);
+                applyUpdate(id, data);
+                if (data.state === 'pending' && poll < maxPolls) {
+                    await new Promise(resolve => setTimeout(resolve, 5000));
+                    continue;
+                }
+                if (!response.ok) { throw new Error(failureMessage(response, data)); }
+                showNotice(data.message || `"${term}" was refreshed.`, false);
+
+                return;
+            }
+        } catch (error) {
+            showNotice(error.name === 'AbortError' ? `Refreshing "${term}" took too long and was stopped. Try again.`
+                : (error instanceof TypeError ? `Could not reach the server to refresh "${term}". Check your connection and try again.` : error.message), true);
+        } finally {
+            refreshing.delete(id);
+            markBusy(id, false);
+        }
+    };
+
+    table.addEventListener('click', event => {
+        const button = event.target.closest('[data-refresh-keyword]');
+        if (button && !button.disabled) { refresh(button.dataset.refreshKeyword, button.dataset.url, button.dataset.term); }
+    });
+})();
 </script>
 @endsection

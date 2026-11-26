@@ -2,12 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\RankCollectionService;
+use App\Services\Serp\ProviderConfig;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use Throwable;
 
 class ProjectController extends Controller
 {
@@ -147,9 +153,122 @@ class ProjectController extends Controller
     {
         [$org, $project] = $this->project($request, $siteId);
         $days = in_array((int) $request->query('days', 30), [7, 30, 90], true) ? (int) $request->query('days', 30) : 30;
+        $status = $request->query('status') === 'archived' ? 'archived' : 'current';
+        [$all, $checks, $metrics, $from, $to] = $this->rankingOverview($siteId, $days);
+        $current = $all->whereNull('archived_at');
+        $trend = $checks->only($current->pluck('id')->all())->flatten(1)->where('status', 'completed')
+            ->filter(fn ($check) => $check->position !== null)->groupBy('check_date')->sortKeys()
+            ->map(fn ($day, $date) => ['date' => $date, 'average' => round($day->avg('position'), 1)])->values();
+        $visible = $all->filter(function ($keyword) use ($request, $status): bool {
+            if (($status === 'archived') !== ($keyword->archived_at !== null)) {
+                return false;
+            }
+            if ($request->filled('search') && mb_stripos($keyword->term, (string) $request->query('search')) === false) {
+                return false;
+            }
+            if ($request->filled('country') && $keyword->country_code !== $request->query('country')) {
+                return false;
+            }
+
+            return ! $request->filled('device') || $keyword->device === $request->query('device');
+        })->sortBy('term')->values();
+        $page = max(1, (int) $request->query('page', 1));
+        $keywords = new LengthAwarePaginator($visible->forPage($page, 50)->values(), $visible->count(), 50, $page,
+            ['path' => $request->url(), 'query' => $request->query()]);
+        [$countries] = $this->catalogs();
+
+        return view('projects.keywords', compact('org', 'project', 'keywords', 'metrics', 'trend', 'countries', 'status', 'from', 'to', 'days'));
+    }
+
+    /**
+     * Run a live provider check for one keyword and return its refreshed table row and project metrics.
+     */
+    public function refreshKeyword(Request $request, RankCollectionService $collector, int $siteId, int $id): JsonResponse
+    {
+        [$org, $project] = $this->project($request, $siteId);
+        $keyword = $this->projectKeyword($siteId, $id);
+        if ($keyword->archived_at) {
+            return response()->json(['state' => 'archived', 'message' => 'Archived keywords cannot be refreshed. Restore the keyword first.'], 409);
+        }
+        if (! ProviderConfig::configured()) {
+            return response()->json(['state' => 'unconfigured', 'message' => ProviderConfig::label().' is not configured, so no live check could be run.'], 409);
+        }
+
+        $lock = Cache::lock('rankpulse:refresh-keyword:'.$keyword->id, 120);
+        if (! $lock->get()) {
+            return response()->json(['state' => 'busy', 'message' => "\"{$keyword->term}\" is already being refreshed."], 409);
+        }
+
+        try {
+            set_time_limit(120);
+            $outcome = $collector->refreshKeyword((int) $keyword->id);
+        } catch (Throwable $exception) {
+            report($exception);
+            $outcome = ['state' => 'error'];
+        } finally {
+            $lock->release();
+        }
+
+        $days = in_array($request->integer('days', 30), [7, 30, 90], true) ? $request->integer('days', 30) : 30;
+        [$all, , $metrics] = $this->rankingOverview($siteId, $days);
+        $fresh = $all->firstWhere('id', $keyword->id);
+        $provider = ProviderConfig::label();
+        $depth = (int) config('rankpulse.depth');
+        [$message, $httpStatus] = match ($outcome['state']) {
+            'completed' => [$fresh?->latest?->position
+                ? "\"{$keyword->term}\" refreshed: now ranking #{$fresh->latest->position}."
+                : "\"{$keyword->term}\" refreshed: not found in the top {$depth}.", 200],
+            'pending' => ["\"{$keyword->term}\" was submitted to {$provider}. The new position appears as soon as the provider finishes.", 202],
+            'busy' => ["\"{$keyword->term}\" is already being checked right now.", 409],
+            'budget' => ['Today\'s provider request budget is used up, so no new check was sent. Try again tomorrow.', 429],
+            'rejected' => [$this->rejectionMessage($outcome['error'] ?? '', $provider), 502],
+            'unknown' => ["{$provider} did not answer in time, so this refresh could not be confirmed. Try again in a moment.", 504],
+            'failed' => ["{$provider} returned a result that could not be read, so no new position was stored for \"{$keyword->term}\".", 502],
+            'missing' => ['This keyword is no longer available.', 404],
+            default => ['The refresh failed unexpectedly. Open Collection health for details.', 500],
+        };
+        if ($outcome['state'] === 'completed') {
+            $this->audit($request, $org->id, 'keyword.refreshed', ['keyword_id' => $keyword->id, 'position' => $fresh?->latest?->position]);
+        }
+
+        return response()->json([
+            'state' => $outcome['state'],
+            'message' => $message,
+            'row' => $fresh ? view('projects.keyword-list-row', ['keyword' => $fresh, 'project' => $project])->render() : null,
+            'metrics' => view('projects.keyword-metrics', compact('metrics'))->render(),
+        ], $httpStatus);
+    }
+
+    /**
+     * Turn a provider rejection into a message that says what the user can do about it.
+     */
+    private function rejectionMessage(string $error, string $provider): string
+    {
+        if (preg_match('/HTTP (\d{3})/', $error, $matches)) {
+            $code = (int) $matches[1];
+            if ($code === 429) {
+                return "{$provider} is rate limiting requests right now. Wait a minute and refresh again.";
+            }
+            if ($code === 401 || $code === 403) {
+                return "{$provider} rejected the configured API credentials. Check the provider settings.";
+            }
+            if ($code >= 500) {
+                return "{$provider} is temporarily unavailable (HTTP {$code}). Try again shortly.";
+            }
+        }
+
+        return $error !== '' ? mb_substr($error, 0, 300) : "{$provider} rejected the request.";
+    }
+
+    /**
+     * Load a project's keywords with their latest and previous completed checks in the date range, plus the summary metrics.
+     *
+     * @return array{0: Collection<int, object>, 1: Collection<int|string, Collection<int, object>>, 2: array{tracked: int, checked: int, found: int, average: float|null, improved: int, declined: int}, 3: string, 4: string}
+     */
+    private function rankingOverview(int $siteId, int $days): array
+    {
         $from = today()->subDays($days - 1)->toDateString();
         $to = today()->toDateString();
-        $status = $request->query('status') === 'archived' ? 'archived' : 'current';
         $all = DB::table('tracked_keywords')->where('site_id', $siteId)->get();
         $checks = DB::table('ranking_checks')->leftJoin('ranking_results', function ($join): void {
             $join->on('ranking_results.ranking_check_id', '=', 'ranking_checks.id')->where('ranking_results.kind', 'site');
@@ -174,28 +293,8 @@ class ProjectController extends Controller
             'improved' => $current->filter(fn ($keyword) => $keyword->movement > 0)->count(),
             'declined' => $current->filter(fn ($keyword) => $keyword->movement < 0)->count(),
         ];
-        $trend = $checks->only($current->pluck('id')->all())->flatten(1)->where('status', 'completed')
-            ->filter(fn ($check) => $check->position !== null)->groupBy('check_date')->sortKeys()
-            ->map(fn ($day, $date) => ['date' => $date, 'average' => round($day->avg('position'), 1)])->values();
-        $visible = $all->filter(function ($keyword) use ($request, $status): bool {
-            if (($status === 'archived') !== ($keyword->archived_at !== null)) {
-                return false;
-            }
-            if ($request->filled('search') && mb_stripos($keyword->term, (string) $request->query('search')) === false) {
-                return false;
-            }
-            if ($request->filled('country') && $keyword->country_code !== $request->query('country')) {
-                return false;
-            }
 
-            return ! $request->filled('device') || $keyword->device === $request->query('device');
-        })->sortBy('term')->values();
-        $page = max(1, (int) $request->query('page', 1));
-        $keywords = new LengthAwarePaginator($visible->forPage($page, 50)->values(), $visible->count(), 50, $page,
-            ['path' => $request->url(), 'query' => $request->query()]);
-        [$countries] = $this->catalogs();
-
-        return view('projects.keywords', compact('org', 'project', 'keywords', 'metrics', 'trend', 'countries', 'status', 'from', 'to'));
+        return [$all, $checks, $metrics, $from, $to];
     }
 
     public function editKeyword(Request $request, int $siteId, int $id): View
