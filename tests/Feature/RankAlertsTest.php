@@ -93,7 +93,8 @@ class RankAlertsTest extends TestCase
         $this->artisan('rankpulse:send-rank-alerts')->assertExitCode(0);
         $this->artisan('rankpulse:send-rank-alerts')->assertExitCode(0);
         Mail::assertSentCount(1);
-        Mail::assertSent(RankAlertDigest::class, fn (RankAlertDigest $mail) => $mail->hasTo($user->email) && $mail->alerts->count() === 4);
+        Mail::assertSent(RankAlertDigest::class, fn (RankAlertDigest $mail) => $mail->hasTo($user->email)
+            && $mail->alerts->count() === 4 && str_contains($mail->render(), 'Ranking URL changed'));
         $this->assertSame(1, DB::table('rank_alert_email_deliveries')->where('status', 'sent')->count());
     }
 
@@ -131,5 +132,69 @@ class RankAlertsTest extends TestCase
         ]));
         $this->assertEqualsCanonicalizing(['rank_drop', 'left_top_10'], DB::table('rank_alerts')->pluck('type')->all());
         Http::assertSentCount(2);
+    }
+
+    public function test_leaving_top_twenty_when_no_rank_is_found_creates_alert(): void
+    {
+        $this->check('2026-11-26', 'completed', 19, 'https://client.com/');
+        $current = $this->check('2026-11-27', 'completed', null, null);
+        app(RankAlertService::class)->record($current, DB::table('sites')->where('id', $this->siteId)->first(),
+            ['position' => null, 'ranking_url' => null]);
+
+        $this->assertSame(['left_top_20'], DB::table('rank_alerts')->pluck('type')->all());
+    }
+
+    public function test_disabling_a_project_stops_its_unsent_digest(): void
+    {
+        $user = User::factory()->create();
+        $orgId = DB::table('sites')->where('id', $this->siteId)->value('organization_id');
+        DB::table('memberships')->insert(['organization_id' => $orgId, 'user_id' => $user->id, 'role' => 'owner', 'created_at' => now(), 'updated_at' => now()]);
+        $this->check('2026-11-26', 'completed', 8, 'https://client.com/');
+        $current = $this->check('2026-11-27', 'completed', 12, 'https://client.com/');
+        app(RankAlertService::class)->record($current, DB::table('sites')->where('id', $this->siteId)->first(),
+            ['position' => 12, 'ranking_url' => 'https://client.com/']);
+        DB::table('sites')->where('id', $this->siteId)->update(['rank_alerts_enabled' => false]);
+        Mail::fake();
+
+        $this->artisan('rankpulse:send-rank-alerts')->assertExitCode(0);
+        Mail::assertNothingSent();
+    }
+
+    public function test_digest_only_contains_projects_the_member_can_access(): void
+    {
+        $user = User::factory()->create();
+        $orgId = DB::table('sites')->where('id', $this->siteId)->value('organization_id');
+        $membershipId = DB::table('memberships')->insertGetId([
+            'organization_id' => $orgId, 'user_id' => $user->id, 'role' => 'analyst',
+            'project_access' => 'selected', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('membership_sites')->insert(['membership_id' => $membershipId, 'site_id' => $this->siteId,
+            'created_at' => now(), 'updated_at' => now()]);
+        $otherSite = DB::table('sites')->insertGetId(['organization_id' => $orgId, 'name' => 'Hidden client',
+            'domain' => 'hidden.com', 'created_at' => now(), 'updated_at' => now()]);
+        $otherKeyword = DB::table('tracked_keywords')->insertGetId([
+            'site_id' => $otherSite, 'term' => 'hidden term', 'normalized_term' => 'hidden term',
+            'normalized_term_hash' => hash('sha256', 'hidden term'), 'location_code' => 2840,
+            'country_code' => 'US', 'language_code' => 'en', 'device' => 'desktop',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $otherCheck = DB::table('ranking_checks')->insertGetId([
+            'tracked_keyword_id' => $otherKeyword, 'check_date' => today()->toDateString(),
+            'status' => 'completed', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('rank_alerts')->insert([
+            'site_id' => $otherSite, 'tracked_keyword_id' => $otherKeyword, 'ranking_check_id' => $otherCheck,
+            'type' => 'rank_drop', 'previous_position' => 2, 'current_position' => 8,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $this->check('2026-11-26', 'completed', 8, 'https://client.com/');
+        $current = $this->check('2026-11-27', 'completed', 12, 'https://client.com/');
+        app(RankAlertService::class)->record($current, DB::table('sites')->where('id', $this->siteId)->first(),
+            ['position' => 12, 'ranking_url' => 'https://client.com/']);
+        Mail::fake();
+
+        $this->artisan('rankpulse:send-rank-alerts')->assertExitCode(0);
+        Mail::assertSent(RankAlertDigest::class, fn (RankAlertDigest $mail) =>
+            $mail->alerts->isNotEmpty() && $mail->alerts->every(fn ($alert) => $alert->site_id === $this->siteId));
     }
 }

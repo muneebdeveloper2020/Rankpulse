@@ -130,5 +130,6 @@ class SerperProviderTest extends TestCase
         $this->assertSame('failed', $check->status);
         $this->assertStringContainsString('Not enough credits', $check->error_message);
         $this->assertSame(0, DB::table('ranking_results')->count());
+        $this->assertSame(0, DB::table('rank_alerts')->count());
     }
 }

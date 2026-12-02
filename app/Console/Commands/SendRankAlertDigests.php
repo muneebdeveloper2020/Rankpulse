@@ -41,6 +41,7 @@ class SendRankAlertDigests extends Command
                 ->join('sites as s', 's.id', '=', 'a.site_id')
                 ->join('tracked_keywords as k', 'k.id', '=', 'a.tracked_keyword_id')
                 ->whereIn('a.site_id', $siteIds)
+                ->where('s.rank_alerts_enabled', true)
                 ->where('a.created_at', '>', $since)->where('a.created_at', '<=', $cutoff)
                 ->orderBy('s.name')->orderBy('k.term')->orderBy('a.id')
                 ->select('a.*', 's.name as site_name', 'k.term')->get();
