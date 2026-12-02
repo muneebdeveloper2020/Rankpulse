@@ -11,6 +11,7 @@ RankPulse is a multi-workspace Google organic rank tracker with a separate AI an
 - Google organic SERP collection through DataForSEO Standard tasks: country, language, desktop/mobile, top 20, daily/3-day/weekly frequency.
 - Six built-in markets: Norway, Sweden, Denmark, United States, Australia, Saudi Arabia. After an authenticated catalog sync, all DataForSEO-supported country and language options can appear in the form. Actual availability must be confirmed against the live provider account.
 - Dashboard, rank movement, dated keyword history, competitor positions from the same SERP, honest no-rank and provider-error states.
+- Per-project rank alerts for configurable position drops, leaving the top 10 or top 20, and ranking URL changes. Alerts appear on the project page; a scheduled command sends one daily summary per user across accessible projects when production mail is configured.
 - CSV export, on-demand PDF reports, weekly/monthly email schedules with editing and archiving, delivery history, collection health and cost estimate.
 - Profile, password, and owner-only workspace-name settings. Raw provider evidence is downloadable for 30 days.
 - Daily provider task cap and nonduplicating task claims. Timed-out submissions stay `submission_unknown` to avoid blindly reposting a potentially charged task.
@@ -30,6 +31,8 @@ Technical SEO crawling, automatic site fixes, billing, and self-serve public sig
 6. With valid DataForSEO login and password in `.env`, run `php artisan rankpulse:sync-locations` and `php artisan rankpulse:sync-ai-catalog` once, then `php artisan rankpulse:collect` and `php artisan rankpulse:collect-ai`. Running `php artisan schedule:run` every minute in cron runs both collectors every 30 minutes and report delivery hourly.
 
 `MAIL_MAILER=log` is suitable for development; scheduled email delivery requires working production SMTP settings. No paid provider calls occur when DataForSEO credentials are blank.
+
+Rank alert emails run through the existing one-minute `schedule:run` cron at 08:00 application time. Apply database migrations after deployment; projects start with alerts on and a three-position drop threshold. `php artisan rankpulse:send-rank-alerts` can be used to run the digest manually. It sends no mail when the transport is `log` or `array` outside tests.
 
 ## Verification
 

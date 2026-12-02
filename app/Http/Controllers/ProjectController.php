@@ -52,8 +52,26 @@ class ProjectController extends Controller
         $promptCount = DB::table('ai_prompts')->where('site_id', $siteId)->whereNull('archived_at')->count();
         $keywords = DB::table('tracked_keywords')->where('site_id', $siteId)->whereNull('archived_at')->orderByDesc('created_at')->limit(5)->get();
         $prompts = DB::table('ai_prompts')->where('site_id', $siteId)->whereNull('archived_at')->orderByDesc('created_at')->limit(5)->get();
+        $alerts = DB::table('rank_alerts')->join('tracked_keywords', 'tracked_keywords.id', '=', 'rank_alerts.tracked_keyword_id')
+            ->where('rank_alerts.site_id', $siteId)->orderByDesc('rank_alerts.created_at')->orderByDesc('rank_alerts.id')
+            ->limit(20)->select('rank_alerts.*', 'tracked_keywords.term', 'tracked_keywords.device', 'tracked_keywords.country_code')->get();
 
-        return view('projects.show', compact('org', 'project', 'keywordCount', 'promptCount', 'keywords', 'prompts'));
+        return view('projects.show', compact('org', 'project', 'keywordCount', 'promptCount', 'keywords', 'prompts', 'alerts'));
+    }
+
+    public function updateAlertSettings(Request $request, int $siteId): RedirectResponse
+    {
+        [, $project] = $this->project($request, $siteId);
+        $data = $request->validate([
+            'rank_alerts_enabled' => ['required', 'boolean'],
+            'rank_drop_threshold' => ['required', 'integer', 'min:1', 'max:100'],
+        ]);
+        DB::table('sites')->where('id', $project->id)->update([
+            'rank_alerts_enabled' => (bool) $data['rank_alerts_enabled'],
+            'rank_drop_threshold' => (int) $data['rank_drop_threshold'], 'updated_at' => now(),
+        ]);
+
+        return redirect()->route('projects.show', $project->id)->with('success', 'Rank alert settings saved.');
     }
 
     public function addKeywords(Request $request, int $siteId): View

@@ -361,7 +361,7 @@ class RankCollectionService
                     ['kind' => $domain === $site->domain ? 'site' : 'competitor', 'position' => $result['position'], 'ranking_url' => $result['ranking_url'], 'status' => $result['status'], 'created_at' => now(), 'updated_at' => now()]
                 );
             }
-            DB::table('ranking_checks')->where('id', $check->id)->where('status', 'submitted')->update([
+            $updated = DB::table('ranking_checks')->where('id', $check->id)->where('status', 'submitted')->update([
                 'status' => 'completed',
                 'provider_status' => $task['status_message'] ?? 'Ok',
                 'serp_evidence' => json_encode($task, JSON_THROW_ON_ERROR),
@@ -369,6 +369,9 @@ class RankCollectionService
                 'completed_at' => now(),
                 'updated_at' => now(),
             ]);
+            if ($updated && isset($results[$site->domain])) {
+                app(RankAlertService::class)->record($check, $site, $results[$site->domain]);
+            }
         });
 
         return true;

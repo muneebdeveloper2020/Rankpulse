@@ -87,6 +87,7 @@ class TeamAccessTest extends TestCase
             'settings.password' => ['patch', self::Everyone],
             'sites.add' => ['post', self::Editors],
             'sites.rename' => ['patch', self::Editors],
+            'projects.alert-settings.update' => ['patch', self::Editors],
             'sites.logo.upload' => ['post', self::Editors],
             'sites.logo.remove' => ['delete', self::Editors],
             'projects.keywords.create' => ['get', self::Editors],
@@ -563,7 +564,7 @@ class TeamAccessTest extends TestCase
         $site = $ids['site'];
 
         return match ($name) {
-            'projects.show', 'projects.logo', 'projects.keywords', 'projects.keywords.create', 'projects.keywords.store', 'projects.prompts.create', 'competitors.add' => route($name, ['siteId' => $site], false),
+            'projects.show', 'projects.logo', 'projects.keywords', 'projects.keywords.create', 'projects.keywords.store', 'projects.prompts.create', 'projects.alert-settings.update', 'competitors.add' => route($name, ['siteId' => $site], false),
             'projects.keywords.edit', 'projects.keywords.update', 'projects.keywords.refresh', 'projects.keywords.destroy' => route($name, ['siteId' => $site, 'id' => $ids['keyword']], false),
             'competitors.remove' => route($name, ['siteId' => $site, 'id' => $ids['competitor']], false),
             'sites.rename', 'sites.logo.upload', 'sites.logo.remove' => route($name, ['id' => $site], false),
@@ -592,6 +593,7 @@ class TeamAccessTest extends TestCase
         return match ($name) {
             'sites.add' => ['name' => 'Delta', 'domain' => 'delta.com'],
             'sites.rename' => ['name' => 'Renamed'],
+            'projects.alert-settings.update' => ['rank_alerts_enabled' => 1, 'rank_drop_threshold' => 3],
             'sites.logo.upload' => ['logo' => UploadedFile::fake()->image('logo.png')],
             'projects.keywords.store' => ['frequency_days' => 1, 'rows' => [['term' => 'fresh term', 'country_code' => 'US', 'language_code' => 'en', 'desktop' => '1']]],
             'projects.keywords.update' => ['term' => 'edited term', 'device' => 'desktop'] + $market,

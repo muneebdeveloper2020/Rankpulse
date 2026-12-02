@@ -11,3 +11,4 @@ Artisan::command('inspire', function () {
 Schedule::command('rankpulse:collect')->everyThirtyMinutes()->withoutOverlapping();
 Schedule::command('rankpulse:collect-ai')->everyThirtyMinutes()->withoutOverlapping();
 Schedule::command('rankpulse:send-reports')->hourly()->withoutOverlapping();
+Schedule::command('rankpulse:send-rank-alerts')->dailyAt('08:00')->withoutOverlapping();

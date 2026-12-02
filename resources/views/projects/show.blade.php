@@ -32,6 +32,7 @@
         @if($canEdit)
         <a href="{{ route('sites') }}#logo-{{ $project->id }}">{{ $project->logo_path ? 'Change logo' : 'Upload logo' }}</a>
         @endif
+        <a href="#project-settings">Alert settings ↓</a>
     </div>
 </div>
 
@@ -224,6 +225,68 @@
     </div>
 </div>
 @endif
+
+<div class="project-alert-grid">
+    <section class="panel" aria-labelledby="rank-alerts-heading">
+        <div class="panel-head">
+            <div>
+                <div class="eyebrow">RANK MOVEMENT</div>
+                <h2 id="rank-alerts-heading">Alerts</h2>
+            </div>
+            <span class="muted">Latest 20</span>
+        </div>
+        @if($alerts->isEmpty())
+            <div class="project-activity-empty"><p>No ranking alerts yet. Alerts appear after a completed check changes a previous result.</p></div>
+        @else
+            <div class="project-activity-list">
+                @foreach($alerts as $alert)
+                    <a href="{{ route('keywords.show', $alert->tracked_keyword_id) }}">
+                        <div class="activity-main">
+                            <span class="activity-term">{{ $alert->term }}</span>
+                            <small class="activity-meta">{{ $alert->country_code }} · {{ ucfirst($alert->device) }} · {{ $alert->created_at }}</small>
+                            @if($alert->type === 'url_changed')
+                                <small class="activity-meta">{{ \Illuminate\Support\Str::limit($alert->previous_url, 48) }} → {{ \Illuminate\Support\Str::limit($alert->current_url, 48) }}</small>
+                            @endif
+                        </div>
+                        <div class="activity-action">
+                            <span class="view-pill">{{ match($alert->type) { 'rank_drop' => 'Dropped '.$alert->previous_position.' → '.$alert->current_position, 'left_top_10' => 'Left top 10', 'left_top_20' => 'Left top 20', 'url_changed' => 'Ranking URL changed', default => $alert->type } }}</span>
+                            <b aria-hidden="true">↗</b>
+                        </div>
+                    </a>
+                @endforeach
+            </div>
+        @endif
+    </section>
+
+    <section class="panel" id="project-settings" aria-labelledby="rank-settings-heading">
+        <div class="panel-head">
+            <div>
+                <div class="eyebrow">PROJECT SETTINGS</div>
+                <h2 id="rank-settings-heading">Rank alerts</h2>
+            </div>
+        </div>
+        <div class="project-alert-settings">
+            <p class="muted">Applies to this project. Each member receives at most one daily email covering their accessible projects.</p>
+            @if($canEdit)
+                <form method="post" action="{{ route('projects.alert-settings.update', $project->id) }}">
+                    @csrf
+                    @method('PATCH')
+                    <label for="rank-alerts-enabled">Alert status</label>
+                    <select id="rank-alerts-enabled" name="rank_alerts_enabled">
+                        <option value="1" @selected($project->rank_alerts_enabled)>On</option>
+                        <option value="0" @selected(!$project->rank_alerts_enabled)>Off</option>
+                    </select>
+                    <label for="rank-drop-threshold">Alert when a keyword drops by at least</label>
+                    <div class="project-alert-threshold"><input id="rank-drop-threshold" name="rank_drop_threshold" type="number" min="1" max="100" required value="{{ old('rank_drop_threshold', $project->rank_drop_threshold) }}"><span>positions</span></div>
+                    <p class="muted">Leaving the top 10 or top 20 and ranking URL changes are also tracked.</p>
+                    <button class="btn primary btn-sm" type="submit">Save alert settings</button>
+                </form>
+            @else
+                <p>Alerts {{ $project->rank_alerts_enabled ? 'on' : 'off' }} · Drop threshold: {{ $project->rank_drop_threshold }} positions</p>
+            @endif
+        </div>
+    </section>
+</div>
 
 <div class="project-footer-note">
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="info-note-icon" aria-hidden="true"><circle cx="10" cy="10" r="8"/><path d="M10 9v5M10 6h.01" stroke-linecap="round"/></svg>

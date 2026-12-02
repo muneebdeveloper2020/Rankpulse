@@ -49,6 +49,7 @@ Route::middleware(['auth', 'workspace'])->group(function (): void {
 
     // Owners, Administrators, and Editors: change tracking data and schedules in accessible projects.
     Route::middleware('ability:tracking.edit')->group(function (): void {
+        Route::patch('/projects/{siteId}/alert-settings', [ProjectController::class, 'updateAlertSettings'])->whereNumber('siteId')->name('projects.alert-settings.update');
         Route::patch('/sites/{id}', [WorkspaceController::class, 'renameSite'])->whereNumber('id')->name('sites.rename');
         Route::post('/sites/{id}/logo', [WorkspaceController::class, 'uploadSiteLogo'])->whereNumber('id')->middleware('throttle:10,1')->name('sites.logo.upload');
         Route::delete('/sites/{id}/logo', [WorkspaceController::class, 'removeSiteLogo'])->whereNumber('id')->name('sites.logo.remove');
