@@ -21,7 +21,7 @@ class ProviderConfig
             return filled(config('rankpulse.serper_api_key'));
         }
 
-        return filled(cxdonfig('rankpulse.dataforseo_login')) && filled(config('rankpulse.dataforseo_password'));
+        return filled(config('rankpulse.dataforseo_login')) && filled(config('rankpulse.dataforseo_password'));
     }
 
     /**
