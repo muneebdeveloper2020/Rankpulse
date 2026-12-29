@@ -1,0 +1,78 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class LocalGridTest extends TestCase
+{
+    use DatabaseMigrations;
+
+    private string $url;
+
+    private array $data = ['keyword' => 'coffee', 'market' => 'Oslo', 'channel' => 'maps', 'target' => 'ChIJ1', 'language' => 'no',
+        'lat' => 59.91, 'lng' => 10.75, 'size' => 3, 'spacing' => 500];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Http::preventStrayRequests();
+        $this->post('/register', ['name' => 'Owner', 'organization' => 'Team', 'email' => 'grid@example.org',
+            'password' => 'strong-password-123', 'password_confirmation' => 'strong-password-123'])->assertRedirect('/dashboard');
+        $this->post('/sites', ['name' => 'Coffee', 'domain' => 'coffee.com']);
+        $this->url = '/projects/'.DB::table('sites')->value('id').'/local-grids';
+    }
+
+    public function test_manual_grid_and_access(): void
+    {
+        $this->get($this->url)->assertOk()->assertSee('Local ranking grids');
+        $data = $this->data + ['source' => 'manual'];
+        $this->postJson($this->url, $data + ['ranks' => [1]])->assertUnprocessable();
+        $this->postJson($this->url, $data + ['ranks' => array_fill(0, 9, 101)])->assertUnprocessable();
+        $id = $this->postJson($this->url, $data + ['ranks' => [1, 2, 3, 4, 0, null, 6, 7, 100]])->assertCreated()->json('id');
+        $this->getJson("$this->url/$id")->assertOk()->assertJsonPath('points.4.state', 'done')
+            ->assertJsonPath('points.5.state', 'pending')->assertJsonPath('points.8.results.own.rank', 100);
+        $this->post('/sites', ['name' => 'Other', 'domain' => 'other.com']);
+        $other = DB::table('sites')->max('id');
+        $this->getJson("/projects/$other/local-grids/$id")->assertNotFound();
+        DB::table('memberships')->update(['role' => 'analyst', 'project_access' => 'selected']);
+        $this->getJson("$this->url/$id")->assertNotFound();
+        $this->postJson($this->url, $data)->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_provider_opt_in_and_point_limit(): void
+    {
+        $data = $this->data + ['source' => 'live'];
+        $this->postJson($this->url, $data)->assertStatus(409);
+        config(['local_grid.live' => true, 'rankpulse.dataforseo_login' => 'test', 'rankpulse.dataforseo_password' => 'test', 'local_grid.daily_points' => 2]);
+        $this->postJson($this->url, $data)->assertUnprocessable();
+        $id = $this->postJson($this->url, $data + ['confirmed' => true])->assertCreated()->json('id');
+        Http::fake(['api.dataforseo.com/*' => Http::sequence()->push(['tasks' => [['status_code' => 20000, 'result' => [['items' => [
+            ['type' => 'maps_search', 'place_id' => 'ChIJ1', 'title' => 'Coffee', 'rank_group' => 3],
+            ['type' => 'maps_search', 'place_id' => 'ChIJ2', 'title' => 'Coffee', 'rank_group' => 1],
+        ]]]]]])->push([], 500)]);
+        $path = "$this->url/$id/point";
+        $this->postJson($path, ['index' => 4])->assertOk()->assertJsonPath('results.own.rank', 3)->assertJsonPath('results.r:ChIJ2.rank', 1);
+        $this->postJson($path, ['index' => 4])->assertStatus(409);
+        $this->postJson($path, ['index' => 0])->assertJsonPath('state', 'failed');
+        $this->postJson($path, ['index' => 1])->assertStatus(429);
+        Http::assertSentCount(2);
+        Http::assertSent(fn ($request) => $request[0]['location_coordinate'] === '59.91,10.75,15z');
+    }
+
+    public function test_organic_uses_project_domain_and_excludes_maps(): void
+    {
+        config(['local_grid.live' => true, 'rankpulse.dataforseo_login' => 'test', 'rankpulse.dataforseo_password' => 'test']);
+        $id = $this->postJson($this->url, ['channel' => 'organic', 'source' => 'live', 'confirmed' => true] + $this->data)->assertCreated()->json('id');
+        Http::fake(['api.dataforseo.com/*' => Http::response(['tasks' => [['status_code' => 20000, 'result' => [['items' => [
+            ['type' => 'maps_search', 'title' => 'Coffee', 'rank_group' => 1],
+            ['type' => 'organic', 'domain' => 'www.coffee.com', 'rank_group' => 7],
+        ]]]]]])]);
+        $this->postJson("$this->url/$id/point", ['index' => 4])->assertOk()->assertJsonPath('results.own.rank', 7);
+        Http::assertSent(fn ($request) => $request[0]['location_coordinate'] === '59.91,10.75,100000');
+    }
+}

@@ -16,7 +16,7 @@
     $navProjects = $access->sites()->orderBy('name')->get();
     $activeProject = $project ?? $navProjects->firstWhere('id', (int) request()->query('site'));
     $canCreateProjects = $access->can(\App\Services\Access\WorkspaceAccess::CreateProjects);
-    $liveDue = $canEdit && \App\Services\Serp\ProviderConfig::answersImmediately() ? app(\App\Services\RankCollectionService::class)->dueCount($org->id, $access->scopeSites()) : 0;
+    $liveDue = !request()->routeIs('grids.*') && $canEdit && \App\Services\Serp\ProviderConfig::answersImmediately() ? app(\App\Services\RankCollectionService::class)->dueCount($org->id, $access->scopeSites()) : 0;
 @endphp
 <rp-app-shell class="app-shell">
     <aside class="sidebar" id="sidebar">
@@ -73,6 +73,12 @@
                 <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="M14 14l4 4" stroke-linecap="round"/></svg></span>
                 <span>Keywords</span>
             </a>
+            @if($gridProject = $activeProject ?? $navProjects->first())
+            <a class="nav-link {{ request()->routeIs('grids.*') ? 'active' : '' }}" href="{{ route('grids.index',$gridProject->id) }}" title="Local grids">
+                <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" aria-hidden="true"><path d="M17 8c0 5-7 10-7 10S3 13 3 8a7 7 0 1 1 14 0Z"/><circle cx="10" cy="8" r="2.4"/></svg></span>
+                <span>Local grids</span>
+            </a>
+            @endif
             <a class="nav-link {{ request()->routeIs('ai.*','projects.prompts*') ? 'active' : '' }}" href="{{ route('ai.index', $activeProject ? ['site' => $activeProject->id] : []) }}" title="AI visibility">
                 <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2l1.8 5.4L17 9.2l-5.2 1.8L10 16.4l-1.8-5.4L3 9.2l5.2-1.8L10 2z"/></svg></span>
                 <span>AI visibility</span>

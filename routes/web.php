@@ -4,6 +4,7 @@ use App\Http\Controllers\AiVisibilityController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\LocalGridController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TeamController;
@@ -25,6 +26,12 @@ Route::middleware(['auth', 'workspace'])->group(function (): void {
     Route::get('/dashboard', [WorkspaceController::class, 'dashboard'])->name('dashboard');
     Route::get('/sites', [WorkspaceController::class, 'sites'])->name('sites');
     Route::get('/projects/{siteId}', [ProjectController::class, 'show'])->whereNumber('siteId')->name('projects.show');
+    Route::prefix('/projects/{siteId}/local-grids')->where(['siteId'=>'[0-9]+'])->controller(LocalGridController::class)->group(function () {
+        Route::get('/', 'index')->name('grids.index');
+        Route::get('/{grid}', 'read')->whereNumber('grid')->name('grids.read');
+        Route::post('/', 'save')->middleware(['ability:tracking.edit','throttle:20,1'])->name('grids.save');
+        Route::post('/{grid}/point', 'point')->whereNumber('grid')->middleware(['ability:tracking.edit','throttle:120,1'])->name('grids.point');
+    });
     Route::get('/projects/{siteId}/logo', [WorkspaceController::class, 'siteLogo'])->whereNumber('siteId')->name('projects.logo');
     Route::get('/projects/{siteId}/keywords', [ProjectController::class, 'keywords'])->whereNumber('siteId')->name('projects.keywords');
     Route::get('/keywords', [WorkspaceController::class, 'keywords'])->name('keywords');

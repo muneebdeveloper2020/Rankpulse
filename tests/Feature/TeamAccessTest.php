@@ -69,6 +69,10 @@ class TeamAccessTest extends TestCase
             'dashboard' => ['get', self::Everyone],
             'sites' => ['get', self::Everyone],
             'projects.show' => ['get', self::Everyone],
+            'grids.index' => ['get', self::Everyone],
+            'grids.read' => ['get', self::Everyone],
+            'grids.save' => ['post', self::Editors],
+            'grids.point' => ['post', self::Editors],
             'projects.logo' => ['get', self::Everyone],
             'projects.keywords' => ['get', self::Everyone],
             'keywords' => ['get', self::Everyone],
@@ -569,6 +573,8 @@ class TeamAccessTest extends TestCase
             'sites.rename', 'sites.logo.upload', 'sites.logo.remove' => route($name, ['id' => $site], false),
             'keywords.show', 'keywords.toggle', 'keywords.frequency', 'keywords.archive', 'keywords.restore' => route($name, ['id' => $ids['keyword']], false),
             'keywords.evidence' => route($name, ['id' => $ids['keyword'], 'checkId' => $ids['check']], false),
+            'grids.index', 'grids.save' => route($name, ['siteId' => $site], false),
+            'grids.read', 'grids.point' => route($name, ['siteId' => $site, 'grid' => $ids['grid']], false),
             'ai.show', 'ai.update', 'ai.toggle', 'ai.archive', 'ai.restore' => route($name, ['id' => $ids['prompt']], false),
             'ai.evidence' => route($name, ['id' => $ids['prompt'], 'checkId' => $ids['ai_check']], false),
             'reports.pdf' => route($name, ['site' => $site], false),
@@ -632,7 +638,12 @@ class TeamAccessTest extends TestCase
         $aiCheck = DB::table('ai_checks')->insertGetId(['ai_prompt_id' => $prompt, 'check_date' => today()->toDateString(), 'status' => 'completed', 'cost_usd' => 0.25, 'evidence' => json_encode(['label' => $label]), 'completed_at' => now()] + $stamps);
         $schedule = $this->schedule($site, strtolower($label).'-client@example.com', $organizationId);
 
-        return ['site' => $site, 'competitor' => $competitor, 'keyword' => $keyword, 'check' => $check, 'prompt' => $prompt, 'ai_check' => $aiCheck, 'schedule' => $schedule];
+        $grid = DB::table('local_grids')->insertGetId([
+            'site_id' => $site, 'keyword' => 'coffee', 'market' => 'Oslo', 'target' => 'Client',
+            'language' => 'no', 'channel' => 'maps', 'lat' => 59, 'lng' => 10,
+            'spacing' => 500, 'size' => 3, 'source' => 'manual', 'points' => '[]',
+        ]);
+        return ['grid' => $grid, 'site' => $site, 'competitor' => $competitor, 'keyword' => $keyword, 'check' => $check, 'prompt' => $prompt, 'ai_check' => $aiCheck, 'schedule' => $schedule];
     }
 
     private function schedule(int $siteId, string $recipient, ?int $organizationId = null): int

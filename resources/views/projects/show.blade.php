@@ -29,6 +29,7 @@
     </div>
     <div class="project-hero-brand">
         <x-site-image :site="$project" class="project-hero-mark" />
+        <a href="{{ route('grids.index',$project->id) }}">Local ranking grids ↗</a>
         @if($canEdit)
         <a href="{{ route('sites') }}#logo-{{ $project->id }}">{{ $project->logo_path ? 'Change logo' : 'Upload logo' }}</a>
         @endif
