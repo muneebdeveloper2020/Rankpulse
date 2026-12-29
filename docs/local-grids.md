@@ -7,6 +7,7 @@ Start on a clean integration branch based on the deployment revision. Use either
     git fetch origin codex/local-grids
     git cherry-pick 080f6f2
     git cherry-pick 899cf14
+    git cherry-pick 46b4f0a
     git cherry-pick FETCH_HEAD
 
 For the offline ZIP, extract the files and run `git am /path/to/local-grids.patch` instead. Test with an isolated test database using `php artisan test --filter LocalGridTest` and the team access suite. Back up the live database before deploying, include the new public assets, and run the following on the server.
@@ -18,7 +19,19 @@ For the offline ZIP, extract the files and run `git am /path/to/local-grids.patc
 
 The migration adds local_grids and local_grid_usage. Reverting the code can leave both tables intact. Rolling the migration back deletes grid history and usage. No new npm build, queue, or scheduler is required.
 
-If you already have v1, skip the first cherry-pick. If you have v2, apply only the last cherry-pick. The ZIP contains all three commits for a fresh installation. The second migration adds nullable profile_id. The third creates local_grid_profiles and adds the workbook flag. Existing grids keep their original spacing calculations. No AI integration or spreadsheet upload is needed. Customer data belongs in the project database and is excluded from this distribution.
+Skip commits already installed. For v3 apply only the final cherry-pick. The ZIP contains all four commits for a fresh installation. The second migration adds nullable profile_id. The third creates local_grid_profiles and adds the workbook flag. Existing grids keep their original spacing calculations. No AI integration or spreadsheet upload is needed. Customer data belongs in the project database and is excluded from this distribution.
+
+## Serper Maps (optional, v4)
+
+Keep the existing SERPER_API_KEY private on the server. Set the following only when paid grid checks are desired. Clear or rebuild Laravel's config cache after editing.
+
+    LOCAL_GRID_PROVIDER=serper
+    LOCAL_GRID_LIVE=true
+    LOCAL_GRID_DAILY_POINTS=100
+
+This setting is independent of the regular keyword provider. The default grid provider remains dataforseo. Serper mode supports Maps grids and business search only. Each confirmed lookup or point uses one POST to https://google.serper.dev/maps with q, hl and ll. Check the provider dashboard for credit charges per request. A lookup plus a 10 × 10 scan requires 101 requests, so a daily cap of 100 can pause collection. Resume pending points after reset. Avoid switching providers during a scan. Start with a small grid and check the listing ID and locations before scaling.
+
+Serper mode reads the first page up to rank 20. Map centre is a viewport, not a simulated GPS location. A missing match with fewer than 20 distinct usable positions is marked incomplete (?) and excluded from scores. Empty or invalid responses pause the scan. A provider response that contains the target uses its reported position. Manual and historical results remain available with live collection disabled.
 
 ## Business directory and worksheet mode
 

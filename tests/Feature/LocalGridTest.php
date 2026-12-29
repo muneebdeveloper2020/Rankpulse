@@ -97,6 +97,32 @@ class LocalGridTest extends TestCase
         $this->get($this->url)->assertOk()->assertSee('data-profile="cid:12345"', false)->assertSee('data-book="1"', false);
     }
 
+    public function test_serper_maps_profile_and_custom_grid(): void
+    {
+        config(['local_grid.live' => true, 'local_grid.provider' => 'serper', 'rankpulse.serper_api_key' => null]);
+        $data = ['size' => 10, 'source' => 'live', 'confirmed' => true, 'target' => 'Coffee', 'profile_id' => 'cid:10976718686552786280'] + $this->data;
+        $this->postJson($this->url, $data)->assertStatus(409);
+        config(['rankpulse.serper_api_key' => 'fake']);
+        $this->postJson($this->url, ['channel' => 'organic'] + $data)->assertStatus(409);
+        $place = ['title' => 'Coffee', 'placeId' => 'ChIJ1', 'cid' => '10976718686552786280', 'position' => 4, 'latitude' => 59.91, 'longitude' => 10.75, 'rating' => 4.7];
+        $other = ['title' => 'Coffee', 'placeId' => 'ChIJ2', 'cid' => '123', 'position' => 1];
+        Http::fake(['google.serper.dev/maps' => Http::sequence()
+            ->push(['places' => [$place]])->push(['places' => [$other, $place]])->push(['places' => [$other]])
+            ->push(['places' => array_map(fn ($n) => ['position' => $n, 'cid' => (string) $n, 'placeId' => 'p'.$n] + $other, range(1, 20))])
+            ->push(['places' => []])]);
+        $this->postJson("$this->url/profiles", ['query' => 'Coffee Oslo'] + $data)->assertOk()->assertJsonPath('0.id', 'ChIJ1');
+        $id = $this->postJson($this->url, $data)->assertCreated()->json('id');
+        $this->getJson("$this->url/$id")->assertJsonPath('source', 'serper');
+        $path = "$this->url/$id/point";
+        $this->postJson($path, ['index' => 0])->assertOk()->assertJsonPath('results.own.rank', 4);
+        $this->postJson($path, ['index' => 1])->assertJsonPath('state', 'incomplete');
+        $this->postJson($path, ['index' => 2])->assertJsonPath('state', 'done')->assertJsonMissingPath('results.own');
+        $this->postJson($path, ['index' => 3])->assertJsonPath('state', 'failed');
+        Http::assertSent(fn ($r) => $r->hasHeader('X-API-KEY', 'fake') && $r['ll'] === '@59.91,10.75,12z' && $r['hl'] === 'no');
+        Http::assertSent(fn ($r) => $r['q'] === 'coffee' && str_ends_with($r['ll'], ',15z'));
+        Http::assertSentCount(5);
+    }
+
     public function test_find_and_track_exact_branch(): void
     {
         $path = "$this->url/profiles";

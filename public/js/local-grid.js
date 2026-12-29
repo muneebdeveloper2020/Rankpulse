@@ -2,6 +2,8 @@
 'use strict';
 const root=document.getElementById('lg'), $=id=>document.getElementById('lg-'+id);
 const {url,domain,name,token,live}=root.dataset;
+const serper=root.dataset.provider==='serper',provider=serper?'Serper Maps':'DataForSEO';
+const paidSource=serper?'serper':'live';
 const form=$('form'), history=$('history'), business=$('business'), compare=$('compare');
 let scan, draft=false, running=false, maps=[], generation=0, selected=0, dirty=false;
 const sample={source:'sample', keyword:'Coffee shop', target:'Fjord Coffee', market:'Oslo', lat:59.915,lng:10.752, language:'no', size:7,spacing:400,channel:'maps',
@@ -104,7 +106,7 @@ function detail(g,i,key){
         }
         el.append(node('span','0 = absent · blank = unchecked'));
     } else {
-        el.append(node('span',done(point)?(rank(point,key)?'Rank #'+rank(point,key):'Absent from checked results'):point.state));
+        el.append(node('span',done(point)?(rank(point,key)?'Rank #'+rank(point,key):'Absent from checked results'):point.state==='incomplete'?'Incomplete results · excluded from scores':point.state));
         const rows=node('ol');
         for(const [id,row] of Object.entries(point.results||{}).sort((a,b)=>a[1].rank-b[1].rank)){
             const li=node('li',row.name+(row.rating?' · ★ '+row.rating:'')+(row.address?' · '+row.address:''));
@@ -147,7 +149,7 @@ function panel(g,key){
         L.circleMarker([row.lat,row.lng],{radius:7,color:'white',fillColor:'#171433',fillOpacity:1}).bindTooltip(node('span',row.name)).addTo(map);
     }
     pts.forEach((pos,i)=>{
-        const p=g.points[i],r=rank(p,key),code=r|| (done(p)?'×':p.state==='failed'?'!':p.state==='requested'?'…':'–');
+        const p=g.points[i],r=rank(p,key),code=r|| (done(p)?'×':p.state==='failed'?'!':p.state==='incomplete'?'?':p.state==='requested'?'…':'–');
         const cls=r?(r<=3?'best':r<=10?'good':r<=20?'mid':'low'):done(p)?'lost':'empty';
         const marker=L.marker(pos,{title:'Point '+(i+1)+' · '+code,icon:L.divIcon({className:'lg-dot '+cls,html:String(code),iconSize:[diameter,diameter]})}).addTo(map);
         marker.on('click',()=>detail(g,i,key));
@@ -166,7 +168,7 @@ async function draw(){
     if(choice.startsWith('s/'))other=await request('/'+choice.slice(2));
     if(seq!==generation)return;
     maps.forEach(m=>m.remove());maps=[];$('maps').replaceChildren();
-    $('source').textContent=draft?'UNSAVED GRID':scan.source==='sample'?'SAMPLE DATA · FICTIONAL BUSINESSES':scan.source==='live'?'DATAFORSEO':'MANUAL OBSERVATIONS';
+    $('source').textContent=draft?'UNSAVED GRID':scan.source==='sample'?'SAMPLE DATA · FICTIONAL BUSINESSES':scan.source==='serper'?'SERPER MAPS · FIRST PAGE · UP TO 20':scan.source==='live'?'DATAFORSEO':'MANUAL OBSERVATIONS';
     $('title').textContent=(scan.keyword||'New search')+' · '+(scan.channel==='maps'?'Google Maps':'Google organic');
     $('sub').textContent=[scan.market,scan.size+' × '+scan.size,scan.spacing+' m spacing',scan.language,scan.profile_id?'Exact profile · '+scan.target:''].filter(Boolean).join(' · ');
     $('maps').classList.toggle('pair',!!choice);
@@ -176,7 +178,7 @@ async function draw(){
     worksheet();
     if(form){
         $('repeat').hidden=draft||running;
-        $('resume').hidden=live!=='1'||running||scan.source!=='live'||!scan.points.some(p=>p.state==='pending');
+        $('resume').hidden=live!=='1'||running||scan.source!==paidSource||!scan.points.some(p=>p.state==='pending');
     }
 }
 async function load(){
@@ -244,12 +246,13 @@ async function collect(){
                 message('Provider check failed. Scan paused to protect your credits. Review the provider account before continuing.');return;
             }
         }
-        message('Scan finished. Only completed points count towards visibility.');
+        const partial=scan.points.filter(p=>p.state==='incomplete').length;
+        message(partial?'Scan finished. '+partial+' points returned incomplete listings (?) and were excluded from scores.':'Scan finished. Only completed points count towards visibility.');
     } finally {lock(false);choices();await draw();refreshSummary()}
 }
 async function save(paid){
     if(running||!form.reportValidity()||!sync())return;
-    if(paid&&!confirm('Send '+scan.points.length+' paid DataForSEO requests? This uses your provider balance.'))return;
+    if(paid&&!confirm('Send '+scan.points.length+' paid '+provider+' requests? This uses your provider balance.'))return;
     const parameters=fields();
     lock(true);
     try{
@@ -262,6 +265,8 @@ async function save(paid){
 }
 function profileState(){
     const organic=scan.channel==='organic';
+    if($('run'))$('run').hidden=organic&&serper;
+    $('mode-help').textContent=live!=='1'?'Manual mode · Automatic checks are disabled. Enter ranks or import a CSV.':organic&&serper?'Serper local grids support Maps only.':provider+' · '+scan.points.length+' paid requests'+(serper?' · First page, up to 20 positions':'');
     $('finder').hidden=organic;
     $('modes').hidden=organic;
     $('remember').hidden=organic||!scan.profile_id;
@@ -387,7 +392,7 @@ if(form){
     $('query').oninput=()=>{$('results').replaceChildren();$('feedback').textContent=''};
     if($('find'))$('find').onclick=finderAction(async()=>{
         const q=query(),{lat,lng,language}=fields();
-        if(!confirm('Use one paid DataForSEO request to look up “'+q+'” near the grid centre?'))return;
+        if(!confirm('Use one paid '+provider+' request to look up “'+q+'” near the grid centre?'))return;
         $('results').replaceChildren();$('feedback').textContent='Finding businesses…';
         lock(true);
         try{

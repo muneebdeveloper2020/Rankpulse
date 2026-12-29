@@ -4,7 +4,7 @@
 @section('content')
 <link rel="stylesheet" href="{{ asset('leaflet-leaflet.css') }}">
 <link rel="stylesheet" href="{{ asset('css/local-grid.css') }}?v=3">
-<div id="lg" data-url="{{ route('grids.index',$project->id) }}" data-domain="{{ $project->domain }}" data-name="{{ $project->name }}" data-token="{{ csrf_token() }}" data-live="{{ (int)$live }}">
+<div id="lg" data-provider="{{ config('local_grid.provider') }}" data-url="{{ route('grids.index',$project->id) }}" data-domain="{{ $project->domain }}" data-name="{{ $project->name }}" data-token="{{ csrf_token() }}" data-live="{{ (int)$live }}">
     <header><div><a href="{{ route('projects.show',$project->id) }}">{{ $project->name }}</a><h1>Local ranking grids</h1></div>
     <div class="lg-row">
         <select id="lg-history" aria-label="Scan history">
@@ -74,7 +74,7 @@
         </div>
         <div class="lg-row"><button type="button" class="btn" id="lg-import">Import CSV</button><input type="file" hidden id="lg-file" accept=".csv">
         <button class="btn primary" type="submit">Save observations</button>
-        @if($live)<button type="button" class="btn" id="lg-run">Run paid scan</button>@else<span>Manual mode · No search credits required</span>@endif</div>
+        @if($live)<button type="button" class="btn" id="lg-run">Run paid scan</button>@endif<span id="lg-mode-help"></span></div>
         <p>Select a marker, then open its search below the map. Enter a position or mark it absent. Leave unchecked points blank. For bulk entry use the exported CSV template.</p>
     </form>
     @endif
@@ -91,5 +91,5 @@
 </div>
 <script defer src="{{ asset('leaflet-leaflet.js') }}"></script>
 <script defer src="{{ asset('js/grid-profile.js') }}?v=2"></script>
-<script defer src="{{ asset('js/local-grid.js') }}?v=4"></script>
+<script defer src="{{ asset('js/local-grid.js') }}?v=5"></script>
 @endsection

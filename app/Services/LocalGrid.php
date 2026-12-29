@@ -9,8 +9,37 @@ class LocalGrid
 {
     public static function enabled(): bool
     {
-        return config('local_grid.live') && filled(config('rankpulse.dataforseo_login'))
-            && filled(config('rankpulse.dataforseo_password'));
+        return config('local_grid.live') && match (config('local_grid.provider')) {
+            'serper' => filled(config('rankpulse.serper_api_key')),
+            'dataforseo' => filled(config('rankpulse.dataforseo_login')) && filled(config('rankpulse.dataforseo_password')),
+            default => false,
+        };
+    }
+
+    public static function serper(): bool
+    {
+        return config('local_grid.provider') === 'serper';
+    }
+
+    private function serperMaps(string $keyword, string $language, string $coordinates): array
+    {
+        $response = Http::withHeaders(['X-API-KEY' => config('rankpulse.serper_api_key')])
+            ->withoutRedirecting()->connectTimeout(5)->timeout(35)
+            ->post('https://google.serper.dev/maps', [
+                'q' => $keyword, 'hl' => $language, 'll' => '@'.$coordinates,
+            ])->throw();
+        $payload = json_decode($response->body(), true, 512, JSON_BIGINT_AS_STRING | JSON_THROW_ON_ERROR);
+        if (! is_array($payload['places'] ?? null) || ! array_is_list($payload['places'])) {
+            throw new RuntimeException('Invalid Serper Maps result.');
+        }
+
+        return array_map(static fn (array $place) => [
+            'type' => 'maps_search', 'rank_group' => $place['position'] ?? null,
+            'title' => $place['title'] ?? null, 'address' => $place['address'] ?? null,
+            'place_id' => $place['placeId'] ?? null, 'cid' => $place['cid'] ?? null,
+            'latitude' => $place['latitude'] ?? null, 'longitude' => $place['longitude'] ?? null,
+            'rating' => ['value' => $place['rating'] ?? null],
+        ], $payload['places']);
     }
 
     public static function coordinates(array $grid, int $index): array
@@ -45,6 +74,13 @@ class LocalGrid
 
     private function items(string $channel, string $keyword, string $language, string $coordinates, int $depth): array
     {
+        if (self::serper()) {
+            if ($channel !== 'maps') {
+                throw new RuntimeException('Serper grids support Maps only.');
+            }
+
+            return $this->serperMaps($keyword, $language, $coordinates);
+        }
         $response = Http::withBasicAuth(config('rankpulse.dataforseo_login'), config('rankpulse.dataforseo_password'))
             ->connectTimeout(5)->timeout(40)->post("https://api.dataforseo.com/v3/serp/google/{$channel}/live/advanced", [[
                 'keyword' => $keyword, 'language_code' => $language,
@@ -63,9 +99,10 @@ class LocalGrid
         [$lat, $lng] = self::coordinates($grid, $index);
         $maps = $grid['channel'] === 'maps';
         $book = ! empty($grid['workbook']);
-        $depth = $maps && ! $book ? 100 : 20;
+        $depth = $maps && ! $book && ! self::serper() ? 100 : 20;
         $items = $this->items($maps ? 'maps' : 'organic', $grid['keyword'], $grid['language'], "$lat,$lng,".($maps ? ($book ? '14z' : '15z') : '100000'), $depth);
         $rows = [];
+        $positions = [];
         foreach ($items as $item) {
             if (($item['type'] ?? '') !== ($maps ? 'maps_search' : 'organic')) {
                 continue;
@@ -76,6 +113,12 @@ class LocalGrid
                 continue;
             }
             $key = $maps ? (($item['place_id'] ?? '') ?: $name) : $name;
+            if (self::serper()) {
+                $identity = empty($grid['profile_id']) ? 'title' : (str_starts_with($grid['profile_id'], 'cid:') ? 'cid' : 'place_id');
+                if (filled($item[$identity] ?? null)) {
+                    $positions[$rank] = true;
+                }
+            }
             $matches = $maps ? ($key === $grid['target'] || mb_strtolower($name) === mb_strtolower($grid['target']))
                 : ($name === $grid['target'] || str_ends_with($name, '.'.$grid['target']));
             $id = $matches ? 'own' : 'r:'.$key;
@@ -89,6 +132,9 @@ class LocalGrid
                 $rows[$id] = ['rank' => $rank, 'name' => $name, 'lat' => $item['latitude'] ?? null, 'lng' => $item['longitude'] ?? null,
                     'address' => $item['address'] ?? null, 'rating' => $item['rating']['value'] ?? null];
             }
+        }
+        if (self::serper() && $rows && ! isset($rows['own']) && count($positions) < 20) {
+            return ['state' => 'incomplete', 'results' => $rows];
         }
         if (! $rows) {
             throw new RuntimeException('No ranked listings returned.');

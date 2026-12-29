@@ -107,6 +107,10 @@ class LocalGridController extends Controller
         }
         if ($data['source'] === 'live') {
             abort_unless(LocalGrid::enabled(), 409, 'Live grids are disabled.');
+            if (LocalGrid::serper()) {
+                abort_unless($data['channel'] === 'maps', 409, 'Serper grids support Maps only.');
+                $data['source'] = 'serper';
+            }
             $request->validate(['confirmed' => 'accepted']);
             $points = array_fill(0, $count, ['state' => 'pending']);
         } else {
@@ -128,7 +132,7 @@ class LocalGridController extends Controller
         $this->site($request, $siteId);
         abort_unless(LocalGrid::enabled(), 409);
         $index = (int) $request->validate(['index' => 'required|integer|between:0,99'])['index'];
-        $query = DB::table('local_grids')->where('site_id', $siteId)->where('id', $grid)->where('source', 'live');
+        $query = DB::table('local_grids')->where('site_id', $siteId)->where('id', $grid)->where('source', LocalGrid::serper() ? 'serper' : 'live');
         $row = DB::transaction(function () use ($query, $index) {
             $row = (clone $query)->lockForUpdate()->firstOrFail();
             $points = json_decode($row->points, true);
