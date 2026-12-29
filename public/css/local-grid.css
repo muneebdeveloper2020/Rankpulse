@@ -13,6 +13,16 @@
 #lg select{max-width:min(315px,73vw)}
 #lg :focus-visible{outline:3px solid #4a81ee;outline-offset:2px}
 #lg-form .lg-row{margin:14px 0}
+#lg-finder{padding:16px;background:#f6f8fb;border:1px solid var(--line);border-radius:12px;margin:16px 0}
+#lg-finder .lg-row{margin:10px 0}
+#lg-finder input{flex:1 1 260px;min-width:0}
+#lg-results{display:grid;gap:5px;max-height:245px;overflow:auto}
+#lg-results button{display:grid;gap:4px;background:white;text-align:left;padding:12px;cursor:pointer;border:1px solid var(--line);border-radius:8px;color:inherit}
+#lg-results button:hover{border-color:#5975a0}
+#lg-feedback{color:#924909;font-size:13px}
+#lg-picked{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#def6eb;color:#11553f;padding:12px;border-radius:8px;overflow-wrap:anywhere}
+#lg header>.lg-row select{width:auto}
+#lg-form input[readonly]{background:#eef2f7}
 #lg-source{color:#315eb0;font-size:11px;font-weight:700;letter-spacing:.08em}
 #lg-message:not(:empty){padding:12px;background:#fff6d9;border-radius:8px;margin-top:12px}
 #lg-choices{border-block:1px solid var(--line);margin:16px 0;padding:12px 0;align-items:end}

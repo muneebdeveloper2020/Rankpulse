@@ -28,6 +28,7 @@ Route::middleware(['auth', 'workspace'])->group(function (): void {
     Route::get('/projects/{siteId}', [ProjectController::class, 'show'])->whereNumber('siteId')->name('projects.show');
     Route::prefix('/projects/{siteId}/local-grids')->where(['siteId'=>'[0-9]+'])->controller(LocalGridController::class)->group(function () {
         Route::get('/', 'index')->name('grids.index');
+        Route::post('/profiles', 'profiles')->middleware(['ability:tracking.edit','throttle:10,1'])->name('grids.profiles');
         Route::get('/{grid}', 'read')->whereNumber('grid')->name('grids.read');
         Route::post('/', 'save')->middleware(['ability:tracking.edit','throttle:20,1'])->name('grids.save');
         Route::post('/{grid}/point', 'point')->whereNumber('grid')->middleware(['ability:tracking.edit','throttle:120,1'])->name('grids.point');

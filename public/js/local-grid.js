@@ -22,6 +22,7 @@ function message(s=''){ $('message').textContent=s; }
 async function request(path,body){
     const res=await fetch(url+path,{method:body?'POST':'GET',headers:{Accept:'application/json','Content-Type':'application/json','X-CSRF-TOKEN':token},body:body?JSON.stringify(body):undefined});
     const json=await res.json();
+    if(res.status===502)throw Error('Profile search failed. Check the provider account.');
     if(!res.ok) throw Error(res.status===422?Object.values(json.errors).flat()[0]:res.status===429?'Request limit reached. Resume later.':'Could not load this scan. Refresh and check your access.');
     return json;
 }
@@ -126,7 +127,7 @@ async function draw(){
     maps.forEach(m=>m.remove());maps=[];$('maps').replaceChildren();
     $('source').textContent=draft?'UNSAVED GRID':scan.source==='sample'?'SAMPLE DATA · FICTIONAL BUSINESSES':scan.source==='live'?'DATAFORSEO':'MANUAL OBSERVATIONS';
     $('title').textContent=(scan.keyword||'New search')+' · '+(scan.channel==='maps'?'Google Maps':'Google organic');
-    $('sub').textContent=[scan.market,scan.size+' × '+scan.size,scan.spacing+' m spacing',scan.language].join(' · ');
+    $('sub').textContent=[scan.market,scan.size+' × '+scan.size,scan.spacing+' m spacing',scan.language,scan.profile_id?'Exact profile · '+scan.target:''].filter(Boolean).join(' · ');
     $('maps').classList.toggle('pair',!!choice);
     panel(scan,business.value);
     if(choice)panel(other||scan,other?'own':choice.slice(2));
@@ -154,26 +155,29 @@ function sync(){
     if(!data.lat||!data.lng||!data.spacing||!['lat','lng','spacing'].every(k=>form.elements[k].validity.valid)){
         message('Enter valid coordinates and spacing to update the map.');return false;
     }
-    const changed=['lat','lng','spacing','size','channel','keyword','target','language'].some(k=>String(data[k])!==String(scan[k]));
+    const changed=['lat','lng','spacing','size','channel','keyword','target','language','profile_id'].some(k=>String(data[k])!==String(scan[k]??''));
     if(changed&&dirty&&!confirm('Changing this search clears the unsaved point ranks. Continue?')){
         for(const k of Object.keys(data))form.elements[k].value=scan[k];
-        form.elements.target.readOnly=scan.channel==='organic';return false;
+        profileState();return false;
     }
     if(changed){data.points=Array.from({length:data.size**2},()=>manual(''));dirty=false;selected=Math.floor(data.points.length/2)}
-    Object.assign(scan,data);choices();draw();message();return true;
+    Object.assign(scan,data);profileState();choices();draw();message();return true;
 }
 function edit(repeat){
     const prev=scan||sample;
     draft=true;dirty=false;form.hidden=false;history.disabled=true;
     scan={...prev,source:'manual',id:null,points:[]};
-    for(const k of Object.keys(fields()))form.elements[k].value=prev[k];
+    for(const k of Object.keys(fields()))form.elements[k].value=prev[k]??'';
+    $('query').value=$('link').value=$('feedback').textContent='';
+    $('results').replaceChildren();
     if(!repeat||prev.source==='sample'){
         form.elements.keyword.value='';form.elements.target.value=name;
+        form.elements.profile_id.value='';
         form.elements.market.value='';form.elements.size.value=5;form.elements.channel.value='maps';
     }
     form.elements.target.readOnly=form.elements.channel.value==='organic';
     if(prev.source==='sample')form.elements.language.value='en';
-    scan.size=0;sync();form.elements.keyword.focus();
+    scan.size=0;sync();(scan.channel==='maps'?$('query'):form.elements.keyword).focus();
 }
 
 function guard(fn){return async e=>{try{await fn(e)}catch(err){message(err.message)}}}
@@ -208,7 +212,67 @@ async function save(paid){
     }finally{lock(false)}
     if(paid)await collect();
 }
+function profileState(){
+    const organic=scan.channel==='organic';
+    $('finder').hidden=organic;
+    form.elements.target.readOnly=organic||!!scan.profile_id;
+    $('picked').hidden=!scan.profile_id;
+    $('picked').querySelector('span').textContent=scan.target+' · '+(scan.profile_id||'');
+}
+function chooseProfile(row){
+    const f=form.elements;
+    const label=(row.name||$('query').value||f.target.value).trim();
+    const centred=row.lat!=null&&row.lng!=null&&Math.abs(row.lat)<=80&&Math.abs(row.lng)<=180;
+    if(!label||label.length>255)throw Error('Enter a business name up to 255 characters.');
+    if(centred){
+        f.lat.value=Number(row.lat).toFixed(6);f.lng.value=Number(row.lng).toFixed(6);
+    }else if(!confirm('This ID has no business coordinates. Keep the current grid centre and adjust it manually?'))return;
+    f.target.value=label;f.profile_id.value=row.id;
+    f.market.value=(row.address||$('query').value||label).slice(0,100);
+    if(!sync())return;
+    $('feedback').textContent=centred?'':'Check the grid centre before saving.';
+    $('results').replaceChildren();$('link').value='';
+    f.keyword.focus();
+}
+function finderAction(fn){
+    return async e=>{
+        $('feedback').textContent='';
+        try{await fn(e)}catch(err){$('feedback').textContent=err.message}
+    };
+}
 if(form){
+    const query=()=>{
+        const q=$('query').value.trim();
+        if(q.length<2)throw Error('Enter the business name and city first.');
+        return q;
+    };
+    $('open').onclick=finderAction(()=>window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query()),'_blank','noopener,noreferrer'));
+    $('use').onclick=finderAction(()=>chooseProfile(parseGridProfile($('link').value)));
+    $('clear').onclick=()=>{
+        form.elements.profile_id.value='';
+        if(sync())$('feedback').textContent='';
+    };
+    for(const [input,action] of [['query','open'],['link','use']]){
+        $(input).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$(action).click()}};
+    }
+    $('query').oninput=()=>{$('results').replaceChildren();$('feedback').textContent=''};
+    if($('find'))$('find').onclick=finderAction(async()=>{
+        const q=query(),{lat,lng,language}=fields();
+        if(!confirm('Use one paid DataForSEO request to look up “'+q+'” near the grid centre?'))return;
+        $('results').replaceChildren();$('feedback').textContent='Finding businesses…';
+        lock(true);
+        try{
+            const results=await request('/profiles',{query:q,language,lat,lng,confirmed:true});
+            $('feedback').textContent=results.length?'Choose the correct address.':'No profiles found. Try the street name or move the grid centre.';
+            for(const row of results){
+                const button=node('button');
+                button.type='button';
+                button.append(node('strong',row.name+(row.rating?' · ★ '+row.rating:'')),node('small',row.address||[row.lat,row.lng].join(', ')));
+                button.onclick=finderAction(()=>chooseProfile(row));
+                $('results').append(button);
+            }
+        }finally{lock(false)}
+    });
     $('new').onclick=()=>{if(!dirty||confirm('Discard unsaved ranks?'))edit(false)};
     $('repeat').onclick=()=>edit(true);
     $('cancel').onclick=guard(load);
@@ -216,6 +280,7 @@ if(form){
         if(e.target===$('file'))return;
         if(e.target.name==='channel'){
             const organic=e.target.value==='organic';
+            form.elements.profile_id.value='';
             form.elements.target.readOnly=organic;
             form.elements.target.value=organic?domain:name;
         }

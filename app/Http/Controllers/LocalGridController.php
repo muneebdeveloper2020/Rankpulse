@@ -36,6 +36,31 @@ class LocalGridController extends Controller
         return response()->json($row);
     }
 
+    private function reserve(): void
+    {
+        $day = today()->toDateString();
+        DB::table('local_grid_usage')->insertOrIgnore(['day' => $day]);
+        abort_unless(DB::table('local_grid_usage')->where('day', $day)->where('used', '<', config('local_grid.daily_points'))->increment('used'), 429, 'Daily grid limit reached.');
+    }
+
+    public function profiles(Request $request, int $siteId, LocalGrid $provider)
+    {
+        $this->site($request, $siteId);
+        abort_unless(LocalGrid::enabled(), 409);
+        $data = $request->validate([
+            'query' => 'required|string|min:2|max:180',
+            'language' => ['required', 'regex:/^[a-z]{2,3}(-[a-zA-Z]{2,4})?$/'],
+            'lat' => 'required|numeric|between:-80,80', 'lng' => 'required|numeric|between:-180,180',
+            'confirmed' => 'accepted',
+        ]);
+        $this->reserve();
+        try {
+            return response()->json($provider->profiles($data));
+        } catch (Throwable $e) {
+            return response()->json(['message' => 'Profile search failed. Check your provider settings.'], 502);
+        }
+    }
+
     public function save(Request $request, int $siteId)
     {
         $project = $this->site($request, $siteId);
@@ -46,12 +71,14 @@ class LocalGridController extends Controller
             'lat' => 'required|numeric|between:-80,80', 'lng' => 'required|numeric|between:-180,180',
             'size' => 'required|integer|in:3,5,7,9,10', 'spacing' => 'required|integer|between:100,5000',
             'source' => 'required|in:manual,live',
+            'profile_id' => ['nullable', 'string', 'max:255', 'regex:/^(?:cid:[0-9]{1,20}|[a-zA-Z0-9_-]+)$/D'],
         ]);
         $count = $data['size'] ** 2;
         if (abs(LocalGrid::coordinates($data, 0)[1]) > 180 || abs(LocalGrid::coordinates($data, $count - 1)[1]) > 180) {
             throw ValidationException::withMessages(['lng' => 'Choose a grid that stays on one side of the date line.']);
         }
         if ($data['channel'] === 'organic') {
+            $data['profile_id'] = null;
             $data['target'] = strtolower(preg_replace('/^www\./i', '', $project->domain));
         }
         if ($data['source'] === 'live') {
@@ -82,9 +109,7 @@ class LocalGridController extends Controller
             $row = (clone $query)->lockForUpdate()->firstOrFail();
             $points = json_decode($row->points, true);
             abort_unless(($points[$index]['state'] ?? '') === 'pending', 409, 'Point already requested.');
-            $day = today()->toDateString();
-            DB::table('local_grid_usage')->insertOrIgnore(['day' => $day]);
-            abort_unless(DB::table('local_grid_usage')->where('day', $day)->where('used', '<', config('local_grid.daily_points'))->increment('used'), 429, 'Daily grid limit reached.');
+            $this->reserve();
             $points[$index] = ['state' => 'requested', 'time' => time()];
             $query->update(['points' => json_encode($points, JSON_THROW_ON_ERROR)]);
 

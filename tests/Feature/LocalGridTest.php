@@ -64,6 +64,28 @@ class LocalGridTest extends TestCase
         Http::assertSent(fn ($request) => $request[0]['location_coordinate'] === '59.91,10.75,15z');
     }
 
+    public function test_find_and_track_exact_branch(): void
+    {
+        $path = "$this->url/profiles";
+        $search = ['query' => 'Coffee Oslo', 'language' => 'no', 'lat' => 59.91, 'lng' => 10.75];
+        $this->postJson($path, $search)->assertStatus(409);
+        config(['local_grid.live' => true, 'rankpulse.dataforseo_login' => 'test', 'rankpulse.dataforseo_password' => 'test', 'local_grid.daily_points' => 3]);
+        $this->postJson($path, $search)->assertUnprocessable();
+        Http::fake(['api.dataforseo.com/*' => Http::response(['tasks' => [['status_code' => 20000, 'result' => [['items' => [
+            ['type' => 'maps_search', 'title' => 'Coffee', 'place_id' => 'ChIJ1', 'cid' => '123', 'rank_group' => 1, 'latitude' => 59.92, 'longitude' => 10.76],
+            ['type' => 'maps_search', 'title' => 'Coffee', 'place_id' => 'ChIJ2', 'cid' => '9876543210123456789', 'rank_group' => 7, 'latitude' => 59.93, 'longitude' => 10.77, 'address' => 'Main Street'],
+        ]]]]]])]);
+        $this->postJson($path, $search + ['confirmed' => true])->assertOk()->assertJsonCount(2)
+            ->assertJsonPath('1.address', 'Main Street')->assertJsonPath('1.id', 'ChIJ2');
+        foreach (['ChIJ2', 'cid:9876543210123456789'] as $id) {
+            $grid = $this->postJson($this->url, ['target' => 'Coffee', 'profile_id' => $id, 'source' => 'live', 'confirmed' => true] + $this->data)->assertCreated()->json('id');
+            $this->postJson("$this->url/$grid/point", ['index' => 4])->assertOk()->assertJsonPath('results.own.rank', 7);
+            $this->getJson("$this->url/$grid")->assertJsonPath('profile_id', $id);
+        }
+        $this->postJson($path, $search + ['confirmed' => true])->assertStatus(429);
+        Http::assertSentCount(3);
+    }
+
     public function test_organic_uses_project_domain_and_excludes_maps(): void
     {
         config(['local_grid.live' => true, 'rankpulse.dataforseo_login' => 'test', 'rankpulse.dataforseo_password' => 'test']);

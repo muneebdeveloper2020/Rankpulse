@@ -5,6 +5,7 @@
 Start on a clean integration branch based on the deployment revision. Use either GitHub or the enclosed patch, once.
 
     git fetch origin codex/local-grids
+    git cherry-pick 080f6f2
     git cherry-pick FETCH_HEAD
 
 For the offline ZIP, extract the files and run `git am /path/to/local-grids.patch` instead. Test with an isolated test database using `php artisan test --filter LocalGridTest` and the team access suite. Back up the live database before deploying, include the new public assets, and run the following on the server.
@@ -15,6 +16,14 @@ For the offline ZIP, extract the files and run `git am /path/to/local-grids.patc
     php artisan view:clear
 
 The migration adds local_grids and local_grid_usage. Reverting the code can leave both tables intact. Rolling the migration back deletes grid history and usage. No new npm build, queue, or scheduler is required.
+
+Skip the first cherry-pick if the original local grids module is already installed. For an existing install using the ZIP, apply only the second patch in the mailbox with git am after splitting the messages, or use the GitHub update. The second migration adds nullable profile_id. Existing grids keep their matching behavior.
+
+## Choosing a branch
+
+In New grid, enter the business name and city. Search Google Maps opens the Google Maps search in a new tab. Open a specific business, copy the full browser URL and choose Use profile. Supported links include a Place ID or a listing CID. The browser extracts the listing coordinates when present. Short links need to be expanded manually. If using the Google Place ID finder, check the label and manually position the map. The identifier is used as supplied and is not verified by a separate API call.
+
+With live checks enabled, Find here searches near the grid centre and costs one request against the shared daily cap. Choose the correct address. The grid uses the selected ID exclusively, even for duplicate names. Set the ranking keyword separately. Repeat grid reuses the selected ID.
 
 ## Using the module
 

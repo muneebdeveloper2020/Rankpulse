@@ -3,7 +3,7 @@
 @section('crumb','Local grids')
 @section('content')
 <link rel="stylesheet" href="{{ asset('leaflet-leaflet.css') }}">
-<link rel="stylesheet" href="{{ asset('css/local-grid.css') }}">
+<link rel="stylesheet" href="{{ asset('css/local-grid.css') }}?v=2">
 <div id="lg" data-url="{{ route('grids.index',$project->id) }}" data-domain="{{ $project->domain }}" data-name="{{ $project->name }}" data-token="{{ csrf_token() }}" data-live="{{ (int)$live }}">
     <header><div><a href="{{ route('projects.show',$project->id) }}">{{ $project->name }}</a><h1>Local ranking grids</h1></div>
     <div class="lg-row">
@@ -19,11 +19,30 @@
     @if($canEdit)
     <form id="lg-form" class="panel" hidden>
         <header><h2>New grid</h2><button type="button" class="btn" id="lg-cancel">Cancel</button></header>
+        <div id="lg-finder">
+            <strong>Find a Google Business Profile</strong>
+            <div class="lg-row">
+                <input id="lg-query" type="search" aria-label="Business name and city" placeholder="Business name and city, e.g. Oslo Dental Clinic, Oslo" maxlength="180">
+                <button type="button" class="btn" id="lg-open">Search Google Maps ↗</button>
+                @if($live)<button type="button" class="btn primary" id="lg-find">Find here · Paid</button>@endif
+            </div>
+            @if($live)<p>In-app search uses the grid centre below. Move it near the business first.</p>@endif
+            <div id="lg-results"></div>
+            <p>Free option · Open the exact listing in Google Maps and copy the full address bar URL. Short sharing links need to be opened first.</p>
+            <div class="lg-row">
+                <input id="lg-link" aria-label="Google Maps URL or Place ID" placeholder="Paste full Google Maps URL or Place ID" maxlength="8192">
+                <button type="button" class="btn" id="lg-use">Use profile</button>
+                <a href="https://developers.google.com/maps/documentation/places/web-service/place-id" target="_blank" rel="noopener noreferrer">Find Place ID ↗</a>
+            </div>
+            <div id="lg-feedback" role="status"></div>
+            <div id="lg-picked" hidden><span></span> <button type="button" class="btn" id="lg-clear">Remove profile</button></div>
+        </div>
+        <input type="hidden" name="profile_id" value="">
         <div class="lg-fields">
-            <label>Search term<input name="keyword" list="lg-terms" required maxlength="200" placeholder="e.g. dentist near me"></label>
+            <label>Ranking keyword<input name="keyword" list="lg-terms" required maxlength="200" placeholder="e.g. dentist near me"></label>
             <datalist id="lg-terms">@foreach($terms as $term)<option value="{{ $term }}">@endforeach</datalist>
             <label>Search type<select name="channel"><option value="maps">Google Maps</option><option value="organic">Google organic</option></select></label>
-            <label>Business name or Place ID<input name="target" required maxlength="255" value="{{ $project->name }}"></label>
+            <label>Business name or domain<input name="target" required maxlength="255" value="{{ $project->name }}"></label>
             <label>Area label<input name="market" required maxlength="100" placeholder="e.g. Oslo centre"></label>
             <label>Centre latitude<input name="lat" type="number" step="any" min="-80" max="80" required></label>
             <label>Centre longitude<input name="lng" type="number" step="any" min="-180" max="180" required></label>
@@ -49,5 +68,6 @@
     </section>
 </div>
 <script defer src="{{ asset('leaflet-leaflet.js') }}"></script>
-<script defer src="{{ asset('js/local-grid.js') }}"></script>
+<script defer src="{{ asset('js/grid-profile.js') }}?v=2"></script>
+<script defer src="{{ asset('js/local-grid.js') }}?v=2"></script>
 @endsection
