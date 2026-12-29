@@ -27,10 +27,34 @@ async function request(path,body){
     return json;
 }
 function coords(g,i){
-    const n=+g.size,m=(n-1)/2,d=g.spacing/111195;
+    const n=+g.size,m=(n-1)/2,d=g.spacing/(+g.workbook?111320:111195);
     return [Number(g.lat)+(m-Math.floor(i/n))*d, Number(g.lng)+(i%n-m)*d/Math.cos(g.lat*Math.PI/180)].map(x=>+x.toFixed(6));
 }
 const done=p=>p.state==='done';
+const cell=i=>String.fromCharCode(65+Math.floor(i/5))+(i%5+1);
+function pointLink(g,i,label){
+    const link=node('a',label);
+    const position=coords(g,i).map(x=>x.toFixed(6)).join(',');
+    const q=encodeURIComponent(g.keyword.trim()).replace(/%20/g,'+');
+    link.href='https://www.google.com/maps/search/'+q+'/@'+position+','+(+g.workbook?14:15)+'z?hl='+encodeURIComponent(g.language);
+    link.target='_blank';link.rel='noopener noreferrer';
+    link.title=position+' · '+g.keyword;
+    return link;
+}
+function worksheet(){
+    const sheet=$('sheet');
+    sheet.hidden=!+scan.workbook||!scan.keyword.trim();
+    sheet.replaceChildren();
+    if(sheet.hidden)return;
+    const links=node('nav');
+    scan.points.forEach((p,i)=>{
+        const a=pointLink(scan,i,cell(i)+' ↗');
+        a.dataset.checked=done(p);
+        a.onclick=()=>detail(scan,i,business.value);
+        links.append(a);
+    });
+    sheet.append(node('h3','Google Maps · '+scan.keyword),node('p','Choose a point to open its search. The link centres the map there. Your device location may still affect results. Only enter a rank from an ordered list.'),links);
+}
 const rank=(p,key)=>p.results?.[key]?.rank;
 function listings(g){
     const list=new Map([['own',{name:g.target,count:0}]]);
@@ -53,10 +77,14 @@ function choices(){
 function detail(g,i,key){
     const el=$('detail'), point=g.points[i], pos=coords(g,i);
     selected=i;
-    el.replaceChildren(node('strong','Point '+(i+1)+' · '+pos.join(', ')));
+    const offset=(g.size-1)/2,x=i%g.size-offset,y=Math.floor(i/g.size)-offset;
+    const direction=(y<0?'N':y>0?'S':'')+(x<0?'W':x>0?'E':'')||'Centre';
+    el.replaceChildren(node('strong',(+g.workbook?cell(i):'Point '+(i+1))+' · '+direction+' · '+(Math.hypot(x,y)*g.spacing/1000).toFixed(1)+' km · '+pos.join(', ')));
+    if(g.channel==='maps'&&g.keyword.trim())el.append(pointLink(g,i,'Search this point ↗'));
     if(draft){
         const field=node('input');
         Object.assign(field,{type:'number',min:0,max:100,placeholder:'Rank',value:rank(point,'own')??(done(point)?0:'')});
+        field.max=+g.workbook?20:100;
         field.setAttribute('aria-label','Observed rank');
         const save=node('button','Set & next','btn primary');
         save.onclick=()=>{
@@ -68,7 +96,13 @@ function detail(g,i,key){
             $('detail').querySelector('input').focus({preventScroll:true});
         };
         field.onkeydown=e=>{if(e.key==='Enter')save.click()};
-        el.append(field,save,node('span','0 = absent · blank = unchecked'));
+        el.append(field,save);
+        if(+g.workbook){
+            const nf=node('button','NF · Outside top 20','btn');
+            nf.onclick=()=>{field.value=0;save.click()};
+            el.append(nf);
+        }
+        el.append(node('span','0 = absent · blank = unchecked'));
     } else {
         el.append(node('span',done(point)?(rank(point,key)?'Rank #'+rank(point,key):'Absent from checked results'):point.state));
         const rows=node('ol');
@@ -91,6 +125,13 @@ function panel(g,key){
     const stats=node('div',undefined,'lg-stats');
     for(const [title,val] of [['Avg. rank',ranks.length?(ranks.reduce((a,b)=>a+b,0)/ranks.length).toFixed(1):'—'],['Top 3',pct(ranks.filter(x=>x<=3).length)],['Found',pct(ranks.length)],['Checked',checks.length+'/'+pts.length]]){
         const box=node('div',title);box.append(node('b',val));stats.append(box);
+    }
+    if(+g.workbook){
+        stats.children[1].firstChild.nodeValue='Top 3 · SoLV';
+        const top=ranks.filter(x=>x<=3).length;
+        for(const [key,val] of [['Top 3 points',top],['Top 10 points',ranks.filter(x=>x<=10).length],['NF',checks.length-ranks.length+' · '+pct(checks.length-ranks.length)]]){
+            const box=node('div',key);box.append(node('b',checks.length?val:'—'));stats.append(box);
+        }
     }
     wrap.append(stats,area);
     const map=L.map(area,{scrollWheelZoom:false,zoomSnap:.1,zoomDelta:.5,attributionControl:true});
@@ -132,6 +173,7 @@ async function draw(){
     panel(scan,business.value);
     if(choice)panel(other||scan,other?'own':choice.slice(2));
     detail(scan,Math.min(selected,scan.points.length-1),business.value);
+    worksheet();
     if(form){
         $('repeat').hidden=draft||running;
         $('resume').hidden=live!=='1'||running||scan.source!=='live'||!scan.points.some(p=>p.state==='pending');
@@ -143,8 +185,10 @@ async function load(){
     if(seq!==generation)return;
     scan=data;selected=Math.floor(scan.points.length/2);draft=false;dirty=false;
     if(form)form.hidden=true;
+    if(form)$('shortcuts').hidden=false;
     history.disabled=false;
     message();choices();await draw();
+    if(form)refreshSummary();
 }
 function manual(v){
     return v===''?{state:'pending'}:{state:'done',results:+v?{own:{name:scan.target,rank:+v}}:{}};
@@ -155,7 +199,7 @@ function sync(){
     if(!data.lat||!data.lng||!data.spacing||!['lat','lng','spacing'].every(k=>form.elements[k].validity.valid)){
         message('Enter valid coordinates and spacing to update the map.');return false;
     }
-    const changed=['lat','lng','spacing','size','channel','keyword','target','language','profile_id'].some(k=>String(data[k])!==String(scan[k]??''));
+    const changed=['lat','lng','spacing','size','channel','keyword','target','language','profile_id','workbook'].some(k=>String(data[k])!==String(scan[k]??''));
     if(changed&&dirty&&!confirm('Changing this search clears the unsaved point ranks. Continue?')){
         for(const k of Object.keys(data))form.elements[k].value=scan[k];
         profileState();return false;
@@ -166,25 +210,28 @@ function sync(){
 function edit(repeat){
     const prev=scan||sample;
     draft=true;dirty=false;form.hidden=false;history.disabled=true;
+    $('shortcuts').hidden=true;$('list').value='';$('saved').textContent='';
     scan={...prev,source:'manual',id:null,points:[]};
     for(const k of Object.keys(fields()))form.elements[k].value=prev[k]??'';
+    form.elements.workbook.value=Number(prev.workbook)||0;
     $('query').value=$('link').value=$('feedback').textContent='';
     $('results').replaceChildren();
     if(!repeat||prev.source==='sample'){
         form.elements.keyword.value='';form.elements.target.value=name;
         form.elements.profile_id.value='';
         form.elements.market.value='';form.elements.size.value=5;form.elements.channel.value='maps';
+        form.elements.workbook.value='1';form.elements.spacing.value=1500;
     }
     form.elements.target.readOnly=form.elements.channel.value==='organic';
     if(prev.source==='sample')form.elements.language.value='en';
-    scan.size=0;sync();(scan.channel==='maps'?$('query'):form.elements.keyword).focus();
+    scan.size=0;sync();setList();(scan.channel==='maps'?$('query'):form.elements.keyword).focus();
 }
 
 function guard(fn){return async e=>{try{await fn(e)}catch(err){message(err.message)}}}
 function lock(state){
     running=state;
     history.disabled=state||draft;
-    for(const el of root.querySelectorAll('button:not(.leaflet-control),#lg-form input,#lg-form select'))el.disabled=state;
+    for(const el of root.querySelectorAll('button:not(.leaflet-control),#lg-form input,#lg-form textarea,#lg-form select'))el.disabled=state;
 }
 async function collect(){
     lock(true);
@@ -198,7 +245,7 @@ async function collect(){
             }
         }
         message('Scan finished. Only completed points count towards visibility.');
-    } finally {lock(false);choices();await draw()}
+    } finally {lock(false);choices();await draw();refreshSummary()}
 }
 async function save(paid){
     if(running||!form.reportValidity()||!sync())return;
@@ -208,6 +255,7 @@ async function save(paid){
     try{
         const data=await request('',{...parameters,source:paid?'live':'manual',confirmed:paid,ranks:scan.points.map(p=>done(p)?rank(p,'own')||0:null)});
         history.prepend(new Option('#'+data.id+' · '+scan.keyword+' · '+scan.market+' · '+scan.channel,data.id));
+        Object.assign(history.options[0].dataset,{profile:scan.profile_id,keyword:scan.keyword.trim(),book:scan.workbook});
         history.value=data.id;await load();
     }finally{lock(false)}
     if(paid)await collect();
@@ -215,9 +263,43 @@ async function save(paid){
 function profileState(){
     const organic=scan.channel==='organic';
     $('finder').hidden=organic;
+    $('modes').hidden=organic;
+    $('remember').hidden=organic||!scan.profile_id;
+    $('book').setAttribute('aria-pressed',String(!!+scan.workbook));
+    $('standard').setAttribute('aria-pressed',String(!+scan.workbook));
+    $('width').textContent=(scan.spacing*(scan.size-1)/2000).toFixed(2)+' km from centre to edge';
     form.elements.target.readOnly=organic||!!scan.profile_id;
     $('picked').hidden=!scan.profile_id;
     $('picked').querySelector('span').textContent=scan.target+' · '+(scan.profile_id||'');
+}
+const directory=form?JSON.parse($('shortcuts').dataset.directory):[];
+const suggestions=form?Array.from($('terms').options,o=>o.value):[];
+let summaryVersion=0;
+async function refreshSummary(){
+    const seq=++summaryVersion,keyword=$('saved-terms').value.toLowerCase(),profile=$('locations').value;
+    const match=Array.from(history.options).find(o=>o.dataset.book==='1'&&o.dataset.profile===profile&&o.dataset.keyword.toLowerCase()===keyword);
+    const label=$('latest'),view=$('view');
+    view.hidden=true;
+    label.textContent=keyword?'No saved worksheet for this keyword.':'';
+    if(!match||!keyword||!profile)return;
+    label.textContent='Loading latest worksheet…';
+    try{
+        const g=String(scan?.id)===match.value&&!draft?scan:await request('/'+match.value);
+        if(seq!==summaryVersion)return;
+        const rows=g.points.filter(done), ranks=rows.map(p=>rank(p,'own')).filter(Boolean);
+        const avg=ranks.length?(ranks.reduce((sum,r)=>sum+r,0)/ranks.length).toFixed(1):'—';
+        const top=rows.length?Math.round(100*ranks.filter(r=>r<=3).length/rows.length)+'%':'—';
+        label.textContent=[g.created_at,g.market,g.spacing+' m',rows.length+'/25 checked','Avg. rank '+avg,'Top 3 '+top,'NF '+(rows.length-ranks.length)].join(' · ');
+        view.hidden=false;
+        view.onclick=guard(async()=>{history.value=match.value;await load();$('maps').scrollIntoView()});
+    }catch{if(seq===summaryVersion)label.textContent='Unable to load the latest grid.'}
+}
+function setList(){
+    const row=directory.find(x=>x.profile_id===scan.profile_id);
+    const terms=row?JSON.parse(row.keywords):[];
+    $('list').value=terms.join('\n');
+    $('terms').replaceChildren(...Array.from(new Set([...terms,...suggestions]),q=>new Option(q,q)));
+    $('saved').textContent='';
 }
 function chooseProfile(row){
     const f=form.elements;
@@ -231,6 +313,7 @@ function chooseProfile(row){
     f.market.value=(row.address||$('query').value||label).slice(0,100);
     if(!sync())return;
     $('feedback').textContent=centred?'':'Check the grid centre before saving.';
+    setList();
     $('results').replaceChildren();$('link').value='';
     f.keyword.focus();
 }
@@ -241,6 +324,52 @@ function finderAction(fn){
     };
 }
 if(form){
+    const locations=$('locations'),terms=$('saved-terms'),f=form.elements;
+    const current=()=>directory.find(x=>x.profile_id===locations.value);
+    function keywords(){
+        const row=current();
+        terms.replaceChildren(...(row?JSON.parse(row.keywords):[]).map(q=>new Option(q,q)),new Option('Type another keyword…',''));
+        $('start').disabled=!row;
+        refreshSummary();
+        $('hint').textContent=row?row.market+' · '+row.language+' · Opens a fresh worksheet. See saved results in Scan history.':'Choose + New grid to add a business using its Google Maps link or Place ID.';
+    }
+    function filter(){
+        const q=$('filter').value.trim().toLowerCase();
+        const list=directory.filter(x=>[x.target,x.market,x.profile_id].join(' ').toLowerCase().includes(q));
+        locations.replaceChildren(...list.map(x=>new Option(x.target+' · '+x.market,x.profile_id)));
+        if(!list.length)locations.add(new Option('No matching profiles',''));
+        keywords();
+    }
+    $('filter').oninput=filter;
+    locations.onchange=keywords;
+    terms.onchange=refreshSummary;
+    filter();
+    $('start').onclick=()=>{
+        const row=current();
+        if(!row)return;
+        edit(false);
+        f.language.value=row.language;f.keyword.value=terms.value;
+        chooseProfile({id:row.profile_id,name:row.target,address:row.market,lat:row.lat,lng:row.lng});
+        if(terms.value)$('maps').scrollIntoView({block:'start'});
+    };
+    $('book').onclick=()=>{f.size.value='5';f.spacing.value=1500;f.workbook.value='1';sync()};
+    $('standard').onclick=()=>{f.workbook.value='0';sync()};
+    $('store').onclick=guard(async()=>{
+        if(!sync()||!scan.profile_id)return;
+        const words=$('list').value.split(/\r?\n/).map(q=>q.trim()).filter(Boolean);
+        if(scan.keyword.trim()&&!words.some(q=>q.toLowerCase()===scan.keyword.trim().toLowerCase()))words.push(scan.keyword.trim());
+        const data={...fields(),keywords:words};
+        $('saved').textContent='Saving…';
+        lock(true);
+        try{
+            const row=await request('/directory',data);
+            const existing=directory.find(x=>x.profile_id===row.profile_id);
+            if(existing)Object.assign(existing,row);else directory.push(row);
+            $('filter').value='';filter();locations.value=row.profile_id;keywords();setList();
+            $('saved').textContent='Saved · '+words.length+' keywords';
+        }catch(error){$('saved').textContent=error.message}
+        finally{lock(false);$('start').disabled=!current()}
+    });
     const query=()=>{
         const q=$('query').value.trim();
         if(q.length<2)throw Error('Enter the business name and city first.');
@@ -250,7 +379,7 @@ if(form){
     $('use').onclick=finderAction(()=>chooseProfile(parseGridProfile($('link').value)));
     $('clear').onclick=()=>{
         form.elements.profile_id.value='';
-        if(sync())$('feedback').textContent='';
+        if(sync()){setList();$('feedback').textContent=''}
     };
     for(const [input,action] of [['query','open'],['link','use']]){
         $(input).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$(action).click()}};
@@ -275,11 +404,13 @@ if(form){
     });
     $('new').onclick=()=>{if(!dirty||confirm('Discard unsaved ranks?'))edit(false)};
     $('repeat').onclick=()=>edit(true);
-    $('cancel').onclick=guard(load);
+    $('cancel').onclick=guard(()=>{if(!dirty||confirm('Discard unsaved ranks?'))return load()});
     form.onchange=e=>{
-        if(e.target===$('file'))return;
+        if(!e.target.name)return;
+        if(e.target.name==='size'&&e.target.value!=='5')form.elements.workbook.value='0';
         if(e.target.name==='channel'){
             const organic=e.target.value==='organic';
+            if(organic)form.elements.workbook.value='0';
             form.elements.profile_id.value='';
             form.elements.target.readOnly=organic;
             form.elements.target.value=organic?domain:name;
@@ -304,6 +435,7 @@ if(form){
             const [id,a,b,r,...extra]=line.split(',').map(s=>s.trim());
             const [lat,lng]=coords(scan,i);
             if(extra.length||+id!==i+1||!a||!b||+a!==lat||+b!==lng||r===undefined||!/^(?:\d{1,3})?$/.test(r)||+r>100)throw Error('Check coordinates and rank on CSV row '+(i+2));
+            if(+scan.workbook&&+r>20)throw Error('Use 1–20 or 0 for NF.');
             return manual(r);
         });
         scan.points=next;dirty=true;await draw();message('Imported. Save observations to keep this scan.');

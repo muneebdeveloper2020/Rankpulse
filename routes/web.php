@@ -28,10 +28,11 @@ Route::middleware(['auth', 'workspace'])->group(function (): void {
     Route::get('/projects/{siteId}', [ProjectController::class, 'show'])->whereNumber('siteId')->name('projects.show');
     Route::prefix('/projects/{siteId}/local-grids')->where(['siteId'=>'[0-9]+'])->controller(LocalGridController::class)->group(function () {
         Route::get('/', 'index')->name('grids.index');
-        Route::post('/profiles', 'profiles')->middleware(['ability:tracking.edit','throttle:10,1'])->name('grids.profiles');
+        Route::post('/directory', 'remember')->middleware(['ability:tracking.edit','throttle:30,1,grid-remember-'])->name('grids.remember');
+        Route::post('/profiles', 'profiles')->middleware(['ability:tracking.edit','throttle:10,1,grid-profiles-'])->name('grids.profiles');
         Route::get('/{grid}', 'read')->whereNumber('grid')->name('grids.read');
-        Route::post('/', 'save')->middleware(['ability:tracking.edit','throttle:20,1'])->name('grids.save');
-        Route::post('/{grid}/point', 'point')->whereNumber('grid')->middleware(['ability:tracking.edit','throttle:120,1'])->name('grids.point');
+        Route::post('/', 'save')->middleware(['ability:tracking.edit','throttle:20,1,grid-save-'])->name('grids.save');
+        Route::post('/{grid}/point', 'point')->whereNumber('grid')->middleware(['ability:tracking.edit','throttle:120,1,grid-point-'])->name('grids.point');
     });
     Route::get('/projects/{siteId}/logo', [WorkspaceController::class, 'siteLogo'])->whereNumber('siteId')->name('projects.logo');
     Route::get('/projects/{siteId}/keywords', [ProjectController::class, 'keywords'])->whereNumber('siteId')->name('projects.keywords');

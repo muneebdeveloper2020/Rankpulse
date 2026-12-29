@@ -22,6 +22,18 @@
 #lg-feedback{color:#924909;font-size:13px}
 #lg-picked{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#def6eb;color:#11553f;padding:12px;border-radius:8px;overflow-wrap:anywhere}
 #lg header>.lg-row select{width:auto}
+#lg-shortcuts .lg-fields{align-items:end}
+#lg-shortcuts select{max-width:100%}
+#lg-modes [aria-pressed=true]{background:#203652;color:#fff}
+#lg-list{border:1px solid #bbc5d2;border-radius:8px;padding:10px;font:inherit;resize:vertical}
+#lg-sheet{margin-top:20px}
+#lg-sheet nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:12px 0}
+#lg-sheet nav a{text-align:center;border:1px solid #d7dee8;border-radius:7px;padding:9px 0;font-size:13px;background:#f5f8fc;color:#143f82}
+#lg-sheet nav a:hover{background:#e2ecfa}
+#lg-sheet nav a[data-checked=true]{background:#e0f4eb;color:#155940}
+#lg-maps .lg-stats{grid-template-columns:repeat(auto-fit,minmax(85px,1fr))}
+#lg #lg-remember{margin-top:14px}
+#lg #lg-modes{gap:6px}
 #lg-form input[readonly]{background:#eef2f7}
 #lg-source{color:#315eb0;font-size:11px;font-weight:700;letter-spacing:.08em}
 #lg-message:not(:empty){padding:12px;background:#fff6d9;border-radius:8px;margin-top:12px}

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\LocalGrid;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -62,6 +63,38 @@ class LocalGridTest extends TestCase
         $this->postJson($path, ['index' => 1])->assertStatus(429);
         Http::assertSentCount(2);
         Http::assertSent(fn ($request) => $request[0]['location_coordinate'] === '59.91,10.75,15z');
+    }
+
+    public function test_directory_and_workbook(): void
+    {
+        $profile = ['profile_id' => 'cid:12345', 'keywords' => ['coffee Oslo', 'café'], 'lat' => 59.903045, 'lng' => 10.822432] + $this->data;
+        $this->postJson("$this->url/directory", $profile)->assertOk();
+        $this->postJson("$this->url/directory", ['target' => 'New label'] + $profile)->assertOk();
+        $this->assertDatabaseCount('local_grid_profiles', 1);
+        $this->get($this->url)->assertOk()->assertSee('New label');
+        $this->post('/sites', ['name' => 'Other', 'domain' => 'other.com']);
+        $other = DB::table('sites')->max('id');
+        $this->get("/projects/$other/local-grids")->assertOk()->assertDontSee('New label');
+        $data = ['size' => 5, 'spacing' => 1500, 'workbook' => '1', 'source' => 'manual'] + $profile;
+        $this->assertEquals([59.929994, 10.768691], LocalGrid::coordinates($data, 0));
+        $this->postJson($this->url, $data + ['ranks' => array_fill(0, 25, 21)])->assertUnprocessable();
+        $this->postJson($this->url, $data + ['ranks' => array_fill(0, 25, 0)])->assertCreated();
+        Http::assertNothingSent();
+    }
+
+    public function test_worksheet_uses_top_twenty_at_the_computed_point(): void
+    {
+        config(['local_grid.live' => true, 'rankpulse.dataforseo_login' => 'test', 'rankpulse.dataforseo_password' => 'test']);
+        $data = ['size' => 5, 'spacing' => 1500, 'workbook' => '1', 'source' => 'live', 'confirmed' => true,
+            'profile_id' => 'cid:12345', 'lat' => 59.903045, 'lng' => 10.822432] + $this->data;
+        Http::fake(['api.dataforseo.com/*' => Http::response(['tasks' => [['status_code' => 20000, 'result' => [['items' => [
+            ['type' => 'maps_search', 'title' => 'Other', 'cid' => '4321', 'rank_group' => 1],
+            ['type' => 'maps_search', 'title' => 'Coffee', 'cid' => '12345', 'rank_group' => 20],
+        ]]]]]])]);
+        $id = $this->postJson($this->url, $data)->assertCreated()->json('id');
+        $this->postJson("$this->url/$id/point", ['index' => 0])->assertOk()->assertJsonPath('results.own.rank', 20);
+        Http::assertSent(fn ($request) => $request[0]['location_coordinate'] === '59.929994,10.768691,14z' && $request[0]['depth'] === 20);
+        $this->get($this->url)->assertOk()->assertSee('data-profile="cid:12345"', false)->assertSee('data-book="1"', false);
     }
 
     public function test_find_and_track_exact_branch(): void

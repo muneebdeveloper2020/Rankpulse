@@ -3,13 +3,13 @@
 @section('crumb','Local grids')
 @section('content')
 <link rel="stylesheet" href="{{ asset('leaflet-leaflet.css') }}">
-<link rel="stylesheet" href="{{ asset('css/local-grid.css') }}?v=2">
+<link rel="stylesheet" href="{{ asset('css/local-grid.css') }}?v=3">
 <div id="lg" data-url="{{ route('grids.index',$project->id) }}" data-domain="{{ $project->domain }}" data-name="{{ $project->name }}" data-token="{{ csrf_token() }}" data-live="{{ (int)$live }}">
     <header><div><a href="{{ route('projects.show',$project->id) }}">{{ $project->name }}</a><h1>Local ranking grids</h1></div>
     <div class="lg-row">
         <select id="lg-history" aria-label="Scan history">
             @foreach($history as $h)
-                <option value="{{ $h->id }}">#{{ $h->id }} · {{ $h->keyword }} · {{ $h->market }} · {{ ucfirst($h->channel) }} · {{ $h->created_at }}</option>
+                <option value="{{ $h->id }}" data-profile="{{ $h->profile_id }}" data-keyword="{{ $h->keyword }}" data-book="{{ (int)$h->workbook }}">#{{ $h->id }} · {{ $h->keyword }} · {{ $h->market }} · {{ ucfirst($h->channel) }} · {{ $h->created_at }}</option>
             @endforeach
             <option value="demo">Explore sample grid</option>
         </select>
@@ -17,6 +17,17 @@
     </div></header>
     <div id="lg-message" role="status"></div>
     @if($canEdit)
+    <section class="panel" id="lg-shortcuts" data-directory="{{ $directory->toJson() }}">
+        <header><h2>Business profiles</h2><small>Saved in this project</small></header>
+        <div class="lg-fields">
+            <label>Search saved businesses<input type="search" id="lg-filter" placeholder="Name, address or listing ID"></label>
+            <label>Select a location<select id="lg-locations"></select></label>
+            <label>Saved keywords<select id="lg-saved-terms"></select></label>
+            <button id="lg-start" class="btn primary" type="button">Open keyword grid</button>
+        </div>
+        <p id="lg-hint"></p>
+        <div class="lg-row"><strong id="lg-latest" role="status"></strong><button class="btn" type="button" id="lg-view" hidden>View latest result</button></div>
+    </section>
     <form id="lg-form" class="panel" hidden>
         <header><h2>New grid</h2><button type="button" class="btn" id="lg-cancel">Cancel</button></header>
         <div id="lg-finder">
@@ -38,6 +49,12 @@
             <div id="lg-picked" hidden><span></span> <button type="button" class="btn" id="lg-clear">Remove profile</button></div>
         </div>
         <input type="hidden" name="profile_id" value="">
+        <input type="hidden" name="workbook" value="0">
+        <div class="lg-row" id="lg-modes">
+            <button type="button" class="btn" id="lg-book">Worksheet · 5 × 5 · Top 20</button>
+            <button type="button" class="btn" id="lg-standard">Custom grid</button>
+            <small id="lg-width"></small>
+        </div>
         <div class="lg-fields">
             <label>Ranking keyword<input name="keyword" list="lg-terms" required maxlength="200" placeholder="e.g. dentist near me"></label>
             <datalist id="lg-terms">@foreach($terms as $term)<option value="{{ $term }}">@endforeach</datalist>
@@ -50,11 +67,15 @@
             <label>Grid size<select name="size">@foreach([3,5,7,9,10] as $n)<option value="{{ $n }}" @selected($n===5)>{{ $n }} × {{ $n }}</option>@endforeach</select></label>
             <label>Point spacing (m)<input name="spacing" type="number" min="100" max="5000" value="500" required></label>
         </div>
-        <p>Enter coordinates or click the map to set the centre. The map starts at the previous grid or Oslo. The area label helps you find the scan later. Use a Place ID to distinguish branches with the same name.</p>
+        <p>Enter coordinates or click the map to set the centre. The map starts at the previous grid or Oslo.</p>
+        <div id="lg-remember" hidden>
+            <label>Keywords for this location · one per line<textarea id="lg-list" rows="3" placeholder="Add up to 100 phrases"></textarea></label>
+            <div class="lg-row"><button class="btn" type="button" id="lg-store">Save profile &amp; keywords</button><small id="lg-saved" role="status"></small></div>
+        </div>
         <div class="lg-row"><button type="button" class="btn" id="lg-import">Import CSV</button><input type="file" hidden id="lg-file" accept=".csv">
         <button class="btn primary" type="submit">Save observations</button>
         @if($live)<button type="button" class="btn" id="lg-run">Run paid scan</button>@else<span>Manual mode · No search credits required</span>@endif</div>
-        <p>Click a point to enter a rank. For bulk entry, export this blank grid and fill the rank column. Use 0 for absent and leave unchecked rows blank.</p>
+        <p>Select a marker, then open its search below the map. Enter a position or mark it absent. Leave unchecked points blank. For bulk entry use the exported CSV template.</p>
     </form>
     @endif
     <section class="panel lg-main">
@@ -65,9 +86,10 @@
         <div id="lg-maps"></div>
         <div class="lg-row lg-key"><span>● 1–3</span><span>● 4–10</span><span>● 11–20</span><span>● 21–100</span><span>× Absent</span><span>– Unchecked</span><span>! Failed</span></div>
         <div id="lg-detail"></div>
+        <div id="lg-sheet" hidden></div>
     </section>
 </div>
 <script defer src="{{ asset('leaflet-leaflet.js') }}"></script>
 <script defer src="{{ asset('js/grid-profile.js') }}?v=2"></script>
-<script defer src="{{ asset('js/local-grid.js') }}?v=2"></script>
+<script defer src="{{ asset('js/local-grid.js') }}?v=4"></script>
 @endsection

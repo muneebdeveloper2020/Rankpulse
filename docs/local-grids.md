@@ -6,6 +6,7 @@ Start on a clean integration branch based on the deployment revision. Use either
 
     git fetch origin codex/local-grids
     git cherry-pick 080f6f2
+    git cherry-pick 899cf14
     git cherry-pick FETCH_HEAD
 
 For the offline ZIP, extract the files and run `git am /path/to/local-grids.patch` instead. Test with an isolated test database using `php artisan test --filter LocalGridTest` and the team access suite. Back up the live database before deploying, include the new public assets, and run the following on the server.
@@ -17,7 +18,15 @@ For the offline ZIP, extract the files and run `git am /path/to/local-grids.patc
 
 The migration adds local_grids and local_grid_usage. Reverting the code can leave both tables intact. Rolling the migration back deletes grid history and usage. No new npm build, queue, or scheduler is required.
 
-Skip the first cherry-pick if the original local grids module is already installed. For an existing install using the ZIP, apply only the second patch in the mailbox with git am after splitting the messages, or use the GitHub update. The second migration adds nullable profile_id. Existing grids keep their matching behavior.
+If you already have v1, skip the first cherry-pick. If you have v2, apply only the last cherry-pick. The ZIP contains all three commits for a fresh installation. The second migration adds nullable profile_id. The third creates local_grid_profiles and adds the workbook flag. Existing grids keep their original spacing calculations. No AI integration or spreadsheet upload is needed. Customer data belongs in the project database and is excluded from this distribution.
+
+## Business directory and worksheet mode
+
+Select New grid, find or paste an exact listing, check the area label, language and centre, then add keywords one per line. Save profile & keywords adds or updates the location within the current project. The active ranking keyword is also included. Cancel closes the editor while keeping the saved profile. Filter the directory by name, address or ID. Select the business and keyword to see its latest saved worksheet or start a fresh check. The latest worksheet may have a different spacing or centre. Check the area and date before comparing. The example grid uses fictional businesses.
+
+Worksheet mode starts at 5 × 5, with 1,500 m between points and 3 km from centre to edge. Change spacing to adjust coverage. Coordinates use 111.32 km per degree latitude and scale longitude by cosine of centre latitude. A1 is northwest, C3 is centre and E5 is southeast. Google Maps links use zoom 14 and the selected language. Opening a link sets the map view, and Google may still personalise results. A direct business redirect has no numeric position. Leave that point unchecked.
+
+Manual mode accepts ranks 1–20 or NF (0 in CSV) for completed searches beyond the top 20. Blank means unchecked. Save observations to record the snapshot. Top 3 share (SoLV) is top-three points divided by checked points. NF percentage uses the same denominator. Top 10 includes the top three. Average rank excludes NF. Paid worksheet scans use depth 20 and zoom 14. The custom Maps grid retains depth 100 and zoom 15. The daily limit counts both business lookups and grid points. The public release has no customer profiles preloaded.
 
 ## Choosing a branch
 

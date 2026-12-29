@@ -17,7 +17,7 @@ class LocalGrid
     {
         $n = $grid['size'];
         $mid = ($n - 1) / 2;
-        $step = $grid['spacing'] / 111195;
+        $step = $grid['spacing'] / (! empty($grid['workbook']) ? 111320 : 111195);
 
         return [
             round($grid['lat'] + ($mid - intdiv($index, $n)) * $step, 6),
@@ -62,7 +62,9 @@ class LocalGrid
     {
         [$lat, $lng] = self::coordinates($grid, $index);
         $maps = $grid['channel'] === 'maps';
-        $items = $this->items($maps ? 'maps' : 'organic', $grid['keyword'], $grid['language'], "$lat,$lng,".($maps ? '15z' : '100000'), $maps ? 100 : 20);
+        $book = ! empty($grid['workbook']);
+        $depth = $maps && ! $book ? 100 : 20;
+        $items = $this->items($maps ? 'maps' : 'organic', $grid['keyword'], $grid['language'], "$lat,$lng,".($maps ? ($book ? '14z' : '15z') : '100000'), $depth);
         $rows = [];
         foreach ($items as $item) {
             if (($item['type'] ?? '') !== ($maps ? 'maps_search' : 'organic')) {
@@ -70,7 +72,7 @@ class LocalGrid
             }
             $rank = (int) ($item['rank_group'] ?? 0);
             $name = $maps ? trim($item['title'] ?? '') : strtolower(preg_replace('/^www\./i', '', $item['domain'] ?? ''));
-            if (! $name || $rank < 1 || $rank > ($maps ? 100 : 20)) {
+            if (! $name || $rank < 1 || $rank > $depth) {
                 continue;
             }
             $key = $maps ? (($item['place_id'] ?? '') ?: $name) : $name;

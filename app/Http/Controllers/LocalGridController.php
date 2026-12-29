@@ -20,11 +20,30 @@ class LocalGridController extends Controller
         $project = $this->site($request, $siteId);
         $org = $this->access($request)->org;
         $history = DB::table('local_grids')->where('site_id', $siteId)->latest('id')
-            ->get(['id', 'keyword', 'target', 'market', 'channel', 'size', 'spacing', 'source', 'created_at']);
+            ->get(['id', 'keyword', 'profile_id', 'workbook', 'target', 'market', 'channel', 'size', 'spacing', 'source', 'created_at']);
         $live = LocalGrid::enabled();
         $terms = DB::table('tracked_keywords')->where('site_id', $siteId)->whereNull('archived_at')->distinct()->pluck('term');
 
-        return view('projects.local-grid', compact('org', 'project', 'history', 'live', 'terms'));
+        $directory = DB::table('local_grid_profiles')->where('site_id', $siteId)->orderBy('target')->get();
+
+        return view('projects.local-grid', compact('org', 'project', 'history', 'live', 'terms', 'directory'));
+    }
+
+    public function remember(Request $request, int $siteId)
+    {
+        $this->site($request, $siteId);
+        $data = $request->validate([
+            'target' => 'required|string|max:255', 'market' => 'required|string|max:100',
+            'profile_id' => ['required', 'string', 'max:255', 'regex:/^(?:cid:[0-9]{1,20}|[a-zA-Z0-9_-]+)$/D'],
+            'language' => ['required', 'regex:/^[a-z]{2,3}(-[a-zA-Z]{2,4})?$/'],
+            'lat' => 'required|numeric|between:-80,80', 'lng' => 'required|numeric|between:-180,180',
+            'keywords' => 'present|array|list|max:100', 'keywords.*' => 'required|string|max:200|distinct:ignore_case',
+        ]);
+        $data['keywords'] = json_encode($data['keywords'], JSON_THROW_ON_ERROR);
+        DB::table('local_grid_profiles')->upsert([$data + ['site_id' => $siteId, 'created_at' => now(), 'updated_at' => now()]],
+            ['site_id', 'profile_id'], ['target', 'market', 'lat', 'lng', 'keywords', 'language', 'updated_at']);
+
+        return response()->json($data);
     }
 
     public function read(Request $request, int $siteId, int $grid)
@@ -71,8 +90,13 @@ class LocalGridController extends Controller
             'lat' => 'required|numeric|between:-80,80', 'lng' => 'required|numeric|between:-180,180',
             'size' => 'required|integer|in:3,5,7,9,10', 'spacing' => 'required|integer|between:100,5000',
             'source' => 'required|in:manual,live',
+            'workbook' => 'sometimes|boolean',
             'profile_id' => ['nullable', 'string', 'max:255', 'regex:/^(?:cid:[0-9]{1,20}|[a-zA-Z0-9_-]+)$/D'],
         ]);
+        $book = ! empty($data['workbook']);
+        if ($book && ($data['channel'] !== 'maps' || (int) $data['size'] !== 5)) {
+            throw ValidationException::withMessages(['size' => 'The worksheet requires a 5 × 5 Maps grid.']);
+        }
         $count = $data['size'] ** 2;
         if (abs(LocalGrid::coordinates($data, 0)[1]) > 180 || abs(LocalGrid::coordinates($data, $count - 1)[1]) > 180) {
             throw ValidationException::withMessages(['lng' => 'Choose a grid that stays on one side of the date line.']);
@@ -86,7 +110,7 @@ class LocalGridController extends Controller
             $request->validate(['confirmed' => 'accepted']);
             $points = array_fill(0, $count, ['state' => 'pending']);
         } else {
-            $request->validate(['ranks' => "required|array|list|size:{$count}", 'ranks.*' => 'nullable|integer|between:0,100']);
+            $request->validate(['ranks' => "required|array|list|size:{$count}", 'ranks.*' => 'nullable|integer|between:0,'.($book ? 20 : 100)]);
             $points = array_map(fn ($rank) => $rank === null ? ['state' => 'pending'] : [
                 'state' => 'done', 'results' => $rank ? ['own' => ['rank' => (int) $rank, 'name' => $data['target']]] : [],
             ], $request->input('ranks'));
