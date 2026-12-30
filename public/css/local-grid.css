@@ -22,6 +22,24 @@
 #lg-feedback{color:#924909;font-size:13px}
 #lg-picked{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#def6eb;color:#11553f;padding:12px;border-radius:8px;overflow-wrap:anywhere}
 #lg header>.lg-row select{width:auto}
+#lg .lg-setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start;margin:18px 0}
+#lg #lg-finder{padding:0;background:none;border:0;margin:0;min-width:0}
+#lg #lg-picked{background:#f5f7f9;padding:10px 14px;border:1px solid var(--line);color:#243247}
+#lg-picked div{flex:1;min-width:0}
+#lg-picked b,#lg-picked span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#lg-picked b{color:#59667a;font:12px/1.5 system-ui}
+#lg-picked span{font-weight:600}
+#lg details{border-top:1px solid var(--line);padding:13px 0}
+#lg-form #lg-remember{margin:0}
+#lg summary{cursor:pointer;font-weight:550;font-size:13px}
+#lg summary small{margin-left:10px;font-weight:400}
+#lg .lg-actions{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:14px;font-size:13px;color:#52617a;gap:10px}
+#lg .lg-actions .lg-row{margin:0}
+#lg #lg-quick{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px}
+#lg #lg-start{min-height:38px;justify-content:center}
+#lg-remember label{margin-top:10px}
+#lg #lg-main[hidden]{display:none}
+@media(max-width:680px){#lg .lg-setup{grid-template-columns:1fr}#lg summary small{display:block;margin:6px 0 0 16px}}
 #lg-shortcuts .lg-fields{align-items:end}
 #lg-shortcuts select{max-width:100%}
 #lg-modes [aria-pressed=true]{background:#203652;color:#fff}

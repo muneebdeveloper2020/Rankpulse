@@ -73,7 +73,7 @@ function choices(){
         business.add(new Option(label,key));
         compare.add(new Option(label,'r/'+key));
     }
-    if(scan.source!=='sample') for(const o of history.options) if(o.value!=='demo' && o.value!=scan.id) compare.add(new Option(o.text,'s/'+o.value));
+    if(scan.source!=='sample') for(const o of history.options) if(!o.disabled && o.value!=='demo' && o.value!=scan.id) compare.add(new Option(o.text,'s/'+o.value));
     $('choices').hidden=draft;
 }
 function detail(g,i,key){
@@ -123,7 +123,7 @@ function panel(g,key){
     const rows=listings(g), label=rows.find(x=>x[0]===key)?.[1].name||g.target;
     const checks=g.points.filter(done), ranks=checks.map(p=>rank(p,key)).filter(Boolean);
     const pct=n=>checks.length?Math.round(n/checks.length*100)+'%':'—';
-    wrap.append(node('h3',label),node('small',g.market+' · '+g.keyword+' · '+g.channel+' · '+(g.created_at||g.source)));
+    if(!draft)wrap.append(node('h3',label),node('small',g.market+' · '+g.keyword+' · '+g.channel+' · '+(g.created_at||g.source)));
     const stats=node('div',undefined,'lg-stats');
     for(const [title,val] of [['Avg. rank',ranks.length?(ranks.reduce((a,b)=>a+b,0)/ranks.length).toFixed(1):'—'],['Top 3',pct(ranks.filter(x=>x<=3).length)],['Found',pct(ranks.length)],['Checked',checks.length+'/'+pts.length]]){
         const box=node('div',title);box.append(node('b',val));stats.append(box);
@@ -135,7 +135,8 @@ function panel(g,key){
             const box=node('div',key);box.append(node('b',checks.length?val:'—'));stats.append(box);
         }
     }
-    wrap.append(stats,area);
+    if(!draft||checks.length)wrap.append(stats);
+    wrap.append(area);
     const map=L.map(area,{scrollWheelZoom:false,zoomSnap:.1,zoomDelta:.5,attributionControl:true});
     maps.push(map);
     map.attributionControl.setPrefix(false);
@@ -170,24 +171,36 @@ async function draw(){
     maps.forEach(m=>m.remove());maps=[];$('maps').replaceChildren();
     $('source').textContent=draft?'UNSAVED GRID':scan.source==='sample'?'SAMPLE DATA · FICTIONAL BUSINESSES':scan.source==='serper'?'SERPER MAPS · FIRST PAGE · UP TO 20':scan.source==='live'?'DATAFORSEO':'MANUAL OBSERVATIONS';
     $('title').textContent=(scan.keyword||'New search')+' · '+(scan.channel==='maps'?'Google Maps':'Google organic');
-    $('sub').textContent=[scan.market,scan.size+' × '+scan.size,scan.spacing+' m spacing',scan.language,scan.profile_id?'Exact profile · '+scan.target:''].filter(Boolean).join(' · ');
+    $('sub').textContent=draft?'Select a point to check its position. Click the map background to move the centre.':[scan.market,scan.size+' × '+scan.size,scan.spacing+' m spacing',scan.language,scan.profile_id?'Exact profile · '+scan.target:''].filter(Boolean).join(' · ');
     $('maps').classList.toggle('pair',!!choice);
     panel(scan,business.value);
     if(choice)panel(other||scan,other?'own':choice.slice(2));
     detail(scan,Math.min(selected,scan.points.length-1),business.value);
     worksheet();
     if(form){
+        $('save').hidden=!draft||!scan.points.some(done);
+        $('enter').hidden=!$('save').hidden;
+        $('new').hidden=draft;
+        history.hidden=draft;
         $('repeat').hidden=draft||running;
         $('resume').hidden=live!=='1'||running||scan.source!==paidSource||!scan.points.some(p=>p.state==='pending');
     }
 }
 async function load(){
     const seq=++generation;
-    const data=history.value==='demo'?sample:await request('/'+history.value);
+    const empty=history.value==='empty';
+    const data=empty||history.value==='demo'?sample:await request('/'+history.value);
     if(seq!==generation)return;
     scan=data;selected=Math.floor(scan.points.length/2);draft=false;dirty=false;
     if(form)form.hidden=true;
-    if(form)$('shortcuts').hidden=false;
+    if(form)$('shortcuts').hidden=!directory.length;
+    $('main').hidden=empty;
+    if(empty){
+        $('new').hidden=false;history.hidden=false;history.disabled=false;
+        message();refreshSummary();
+        if(!directory.length){$('shortcuts').hidden=false;$('quick').hidden=true;$('hint').textContent='Choose New grid to add your first business.'}
+        return;
+    }
     history.disabled=false;
     message();choices();await draw();
     if(form)refreshSummary();
@@ -216,10 +229,13 @@ function edit(repeat){
     scan={...prev,source:'manual',id:null,points:[]};
     for(const k of Object.keys(fields()))form.elements[k].value=prev[k]??'';
     form.elements.workbook.value=Number(prev.workbook)||0;
-    $('query').value=$('link').value=$('feedback').textContent='';
+    $('query').value=$('feedback').textContent='';
+    $('advanced').open=$('remember').open=false;
+    $('main').hidden=false;
+    updateSearch();
     $('results').replaceChildren();
     if(!repeat||prev.source==='sample'){
-        form.elements.keyword.value='';form.elements.target.value=name;
+        form.elements.keyword.value='';form.elements.target.value='';
         form.elements.profile_id.value='';
         form.elements.market.value='';form.elements.size.value=5;form.elements.channel.value='maps';
         form.elements.workbook.value='1';form.elements.spacing.value=1500;
@@ -250,8 +266,24 @@ async function collect(){
         message(partial?'Scan finished. '+partial+' points returned incomplete listings (?) and were excluded from scores.':'Scan finished. Only completed points count towards visibility.');
     } finally {lock(false);choices();await draw();refreshSummary()}
 }
+function ready(){
+    const f=form.elements;
+    if(f.channel.value==='maps'&&!f.profile_id.value&&$('query').value.trim()){
+        if(!$('use').hidden)$('use').click();
+        if(!f.profile_id.value){
+            if(!$('feedback').textContent)$('feedback').textContent='Select the business or paste its full Google Maps link first.';
+            $('query').focus();return false;
+        }
+    }
+    if(!f.target.value.trim()){
+        $('feedback').textContent='Select a business or paste its full Google Maps link.';
+        $('query').focus();return false;
+    }
+    if(!f.market.value.trim())f.market.value=f.target.value.slice(0,100);
+    return form.reportValidity()&&sync();
+}
 async function save(paid){
-    if(running||!form.reportValidity()||!sync())return;
+    if(running||!ready())return;
     if(paid&&!confirm('Send '+scan.points.length+' paid '+provider+' requests? This uses your provider balance.'))return;
     const parameters=fields();
     lock(true);
@@ -266,7 +298,11 @@ async function save(paid){
 function profileState(){
     const organic=scan.channel==='organic';
     if($('run'))$('run').hidden=organic&&serper;
-    $('mode-help').textContent=live!=='1'?'Manual mode · Automatic checks are disabled. Enter ranks or import a CSV.':organic&&serper?'Serper local grids support Maps only.':provider+' · '+scan.points.length+' paid requests'+(serper?' · First page, up to 20 positions':'');
+    const auto=live==='1'&&!(organic&&serper);
+    $('mode-help').textContent=auto?provider+' · '+scan.points.length+' paid requests':'Manual mode · Automatic checks are off.';
+    $('enter').classList.toggle('primary',!auto);
+    $('summary').textContent=[organic?'Organic':'Maps',scan.size+' × '+scan.size,scan.spacing+' m apart',scan.language.toUpperCase()].join(' · ');
+    $('lookup').hidden=!!scan.profile_id;
     $('finder').hidden=organic;
     $('modes').hidden=organic;
     $('remember').hidden=organic||!scan.profile_id;
@@ -275,7 +311,9 @@ function profileState(){
     $('width').textContent=(scan.spacing*(scan.size-1)/2000).toFixed(2)+' km from centre to edge';
     form.elements.target.readOnly=organic||!!scan.profile_id;
     $('picked').hidden=!scan.profile_id;
-    $('picked').querySelector('span').textContent=scan.target+' · '+(scan.profile_id||'');
+    $('picked').querySelector('span').textContent=scan.target;
+    $('picked').title=scan.profile_id||'';
+    $('picked').querySelector('b').textContent=scan.market===scan.target?'Business':scan.market;
 }
 const directory=form?JSON.parse($('shortcuts').dataset.directory):[];
 const suggestions=form?Array.from($('terms').options,o=>o.value):[];
@@ -285,7 +323,7 @@ async function refreshSummary(){
     const match=Array.from(history.options).find(o=>o.dataset.book==='1'&&o.dataset.profile===profile&&o.dataset.keyword.toLowerCase()===keyword);
     const label=$('latest'),view=$('view');
     view.hidden=true;
-    label.textContent=keyword?'No saved worksheet for this keyword.':'';
+    label.textContent='';
     if(!match||!keyword||!profile)return;
     label.textContent='Loading latest worksheet…';
     try{
@@ -308,18 +346,23 @@ function setList(){
 }
 function chooseProfile(row){
     const f=form.elements;
-    const label=(row.name||$('query').value||f.target.value).trim();
+    const saved=directory.find(x=>x.profile_id===row.id);
+    if(saved){
+        f.language.value=saved.language;
+        row={...row,address:row.address||saved.market,name:row.name||saved.target,lat:row.lat??saved.lat,lng:row.lng??saved.lng};
+    }
+    const label=(row.name||f.target.value||name).trim();
     const centred=row.lat!=null&&row.lng!=null&&Math.abs(row.lat)<=80&&Math.abs(row.lng)<=180;
     if(!label||label.length>255)throw Error('Enter a business name up to 255 characters.');
     if(centred){
         f.lat.value=Number(row.lat).toFixed(6);f.lng.value=Number(row.lng).toFixed(6);
     }else if(!confirm('This ID has no business coordinates. Keep the current grid centre and adjust it manually?'))return;
     f.target.value=label;f.profile_id.value=row.id;
-    f.market.value=(row.address||$('query').value||label).slice(0,100);
+    f.market.value=(row.address||label).slice(0,100);
     if(!sync())return;
     $('feedback').textContent=centred?'':'Check the grid centre before saving.';
     setList();
-    $('results').replaceChildren();$('link').value='';
+    $('results').replaceChildren();$('query').value='';
     f.keyword.focus();
 }
 function finderAction(fn){
@@ -328,17 +371,34 @@ function finderAction(fn){
         try{await fn(e)}catch(err){$('feedback').textContent=err.message}
     };
 }
+function updateSearch(){
+    const value=$('query').value.trim();
+    const link=/^https?:\/\//i.test(value)||/^(?:ChI|Ei|GhI)[\w-]{12,}$/.test(value);
+    $('use').hidden=!link;
+    $('open').hidden=link;
+    if($('find'))$('find').hidden=link;
+    $('search-tip').textContent=link?'Check the pin after selecting the profile.':'Paste the full address bar link after opening a listing.';
+}
 if(form){
     const locations=$('locations'),terms=$('saved-terms'),f=form.elements;
+    form.addEventListener('invalid',e=>{if($('advanced').contains(e.target))$('advanced').open=true},true);
+    $('enter').onclick=()=>{
+        if(!ready())return;
+        $('detail').scrollIntoView({block:'center'});
+        $('detail').querySelector('input').focus({preventScroll:true});
+    };
     const current=()=>directory.find(x=>x.profile_id===locations.value);
     function keywords(){
         const row=current();
-        terms.replaceChildren(...(row?JSON.parse(row.keywords):[]).map(q=>new Option(q,q)),new Option('Type another keyword…',''));
+        const phrases=row?JSON.parse(row.keywords):[];
+        $('quick-terms').replaceChildren(...phrases.map(q=>new Option(q,q)));
+        terms.value=phrases[0]||'';
         $('start').disabled=!row;
         refreshSummary();
-        $('hint').textContent=row?row.market+' · '+row.language+' · Opens a fresh worksheet. See saved results in Scan history.':'Choose + New grid to add a business using its Google Maps link or Place ID.';
+        $('hint').textContent=row?row.market+' · 5 × 5 grid · 1.5 km spacing':'No saved location matches. Choose New grid to add a business.';
     }
     function filter(){
+        $('quick').hidden=!directory.length;
         const q=$('filter').value.trim().toLowerCase();
         const list=directory.filter(x=>[x.target,x.market,x.profile_id].join(' ').toLowerCase().includes(q));
         locations.replaceChildren(...list.map(x=>new Option(x.target+' · '+x.market,x.profile_id)));
@@ -347,7 +407,8 @@ if(form){
     }
     $('filter').oninput=filter;
     locations.onchange=keywords;
-    terms.onchange=refreshSummary;
+    terms.oninput=refreshSummary;
+    terms.onkeydown=e=>{if(e.key==='Enter')$('start').click()};
     filter();
     $('start').onclick=()=>{
         const row=current();
@@ -355,11 +416,12 @@ if(form){
         edit(false);
         f.language.value=row.language;f.keyword.value=terms.value;
         chooseProfile({id:row.profile_id,name:row.target,address:row.market,lat:row.lat,lng:row.lng});
-        if(terms.value)$('maps').scrollIntoView({block:'start'});
+        form.scrollIntoView({block:'nearest'});
     };
     $('book').onclick=()=>{f.size.value='5';f.spacing.value=1500;f.workbook.value='1';sync()};
     $('standard').onclick=()=>{f.workbook.value='0';sync()};
     $('store').onclick=guard(async()=>{
+        if(!f.market.value.trim())f.market.value=f.target.value.slice(0,100);
         if(!sync()||!scan.profile_id)return;
         const words=$('list').value.split(/\r?\n/).map(q=>q.trim()).filter(Boolean);
         if(scan.keyword.trim()&&!words.some(q=>q.toLowerCase()===scan.keyword.trim().toLowerCase()))words.push(scan.keyword.trim());
@@ -381,15 +443,14 @@ if(form){
         return q;
     };
     $('open').onclick=finderAction(()=>window.open('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query()),'_blank','noopener,noreferrer'));
-    $('use').onclick=finderAction(()=>chooseProfile(parseGridProfile($('link').value)));
+    $('use').onclick=finderAction(()=>chooseProfile(parseGridProfile($('query').value)));
     $('clear').onclick=()=>{
         form.elements.profile_id.value='';
-        if(sync()){setList();$('feedback').textContent=''}
+        form.elements.target.value='';form.elements.market.value='';
+        if(sync()){setList();$('feedback').textContent='';updateSearch();$('query').focus()}
     };
-    for(const [input,action] of [['query','open'],['link','use']]){
-        $(input).onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$(action).click()}};
-    }
-    $('query').oninput=()=>{$('results').replaceChildren();$('feedback').textContent=''};
+    $('query').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$($('use').hidden?'open':'use').click()}};
+    $('query').oninput=()=>{updateSearch();$('results').replaceChildren();$('feedback').textContent=''};
     if($('find'))$('find').onclick=finderAction(async()=>{
         const q=query(),{lat,lng,language}=fields();
         if(!confirm('Use one paid '+provider+' request to look up “'+q+'” near the grid centre?'))return;
@@ -422,7 +483,8 @@ if(form){
         }
         sync();
     };
-    form.onsubmit=guard(e=>{e.preventDefault();return save(false)});
+    form.noValidate=true;
+    form.onsubmit=guard(e=>{e.preventDefault();if($('save').hidden){$('enter').click();return}return save(false)});
     if($('run'))$('run').onclick=guard(()=>save(true));
     $('resume').onclick=guard(()=>{
         const n=scan.points.filter(p=>p.state==='pending').length;

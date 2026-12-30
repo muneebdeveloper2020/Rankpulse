@@ -8,6 +8,7 @@ Start on a clean integration branch based on the deployment revision. Use either
     git cherry-pick 080f6f2
     git cherry-pick 899cf14
     git cherry-pick 46b4f0a
+    git cherry-pick 708827a
     git cherry-pick FETCH_HEAD
 
 For the offline ZIP, extract the files and run `git am /path/to/local-grids.patch` instead. Test with an isolated test database using `php artisan test --filter LocalGridTest` and the team access suite. Back up the live database before deploying, include the new public assets, and run the following on the server.
@@ -19,7 +20,9 @@ For the offline ZIP, extract the files and run `git am /path/to/local-grids.patc
 
 The migration adds local_grids and local_grid_usage. Reverting the code can leave both tables intact. Rolling the migration back deletes grid history and usage. No new npm build, queue, or scheduler is required.
 
-Skip commits already installed. For v3 apply only the final cherry-pick. The ZIP contains all four commits for a fresh installation. The second migration adds nullable profile_id. The third creates local_grid_profiles and adds the workbook flag. Existing grids keep their original spacing calculations. No AI integration or spreadsheet upload is needed. Customer data belongs in the project database and is excluded from this distribution.
+Skip commits already installed. For v3 apply the last two cherry-picks. The ZIP contains all five commits for a fresh installation. The second migration adds nullable profile_id. The third creates local_grid_profiles and adds the workbook flag. Existing grids keep their original spacing calculations. No AI integration or spreadsheet upload is needed. Customer data belongs in the project database and is excluded from this distribution.
+
+For v4 installations, apply only the last commit. The simplified setup uses the existing database. Deploy the Blade view, JavaScript and CSS together and clear compiled views. Saved businesses open with a keyword and a 5 × 5 default. Grid settings contains the centre, language, spacing and size controls.
 
 ## Serper Maps (optional, v4)
 
